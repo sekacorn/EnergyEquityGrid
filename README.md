@@ -127,7 +127,7 @@ What is working now:
 
 Important limitations:
 
-- The predictor uses `model.pt` if present, but falls back to a randomly initialized PyTorch model when no trained model file exists. Outputs should be treated as demonstration or planning estimates unless a validated model is supplied.
+- Without `model.pt`, the predictor sets `demonstration: true` and uses supplied demand or a 100 kW example. Check `/health` for `model_loaded`. An invalid model stops startup. Treat estimates and the heuristic confidence score as illustrative until independently validated.
 - The natural-language service is a rules/knowledge-based FastAPI service. It does not currently call an external LLM provider.
 - The 3D viewer ships with sample data by default; connecting uploaded/query data into the viewer is a likely next integration step.
 - SSO configuration is present. The public exchange remains disabled pending provider verification.

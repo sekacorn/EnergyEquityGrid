@@ -95,3 +95,26 @@ class TestEnergyPredictor:
             assert solution['estimated_capacity'] > 0
             assert '$' in solution['cost_estimate']
             assert 'month' in solution['implementation_time'].lower()
+
+def test_negative_network_outputs_cannot_make_capacity_negative(monkeypatch):
+    import torch
+    import energy_predictor
+    monkeypatch.setattr(energy_predictor, 'model', lambda _: torch.tensor([[-0.15, -0.9, -0.8]]))
+    for preference, expected in [('solar', 500), ('wind', 400)]:
+        result = client.post('/predict', json={
+            'latitude': 1, 'longitude': 1, 'current_demand': 1000,
+            'energy_type_preference': preference,
+        }).json()
+        assert result['demonstration'] is False
+        assert result['predicted_demand'] == 1000
+        assert result['recommended_solutions'][0]['estimated_capacity'] == expected
+        assert all(item['estimated_capacity'] > 0 for item in result['recommended_solutions'])
+
+
+def test_missing_weights_produce_labeled_repeatable_demo(monkeypatch):
+    monkeypatch.setattr('energy_predictor.model', None)
+    assert client.get('/health').json()['model_loaded'] is False
+    data = {'latitude': 1, 'longitude': 1}
+    first, second = [client.post('/predict', json=data).json() for _ in range(2)]
+    assert first['demonstration'] is True
+    assert first['recommended_solutions'] == second['recommended_solutions']

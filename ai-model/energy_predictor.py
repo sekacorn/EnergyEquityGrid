@@ -69,16 +69,16 @@ model = EnergyPredictionModel()
 try:
     model.load_state_dict(torch.load('model.pt', map_location=torch.device('cpu'), weights_only=True))
     logger.info('Loaded pretrained model')
-except Exception:
-    logger.warning('No pretrained model found, using randomly initialized model')
-
-model.eval()
+    model.eval()
+except FileNotFoundError:
+    model = None
+    logger.warning('No pretrained model found, using demonstration values')
 
 
 class EnergyPredictionRequest(BaseModel):
     latitude: float = Field(..., ge=-90, le=90, description='Latitude in decimal degrees.')
     longitude: float = Field(..., ge=-180, le=180, description='Longitude in decimal degrees.')
-    population: Optional[int] = Field(default=1000, ge=0)
+    population: int = Field(default=1000, ge=0)
     current_demand: Optional[float] = Field(default=None, ge=0)
     has_grid_access: bool = True
     energy_type_preference: Optional[str] = 'solar'
@@ -95,6 +95,7 @@ class EnergySolution(BaseModel):
 
 
 class EnergyPredictionResponse(BaseModel):
+    demonstration: bool
     predicted_demand: float
     recommended_solutions: List[EnergySolution]
     confidence_score: float
@@ -136,18 +137,25 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
             float(datetime.now().month) / 12.0
         ]
 
-        input_tensor = torch.tensor([features], dtype=torch.float32)
-
-        with torch.no_grad():
-            output = model(input_tensor)
-            predicted_demand = float(output[0][0].item()) * PREDICTED_DEMAND_SCALE
-            solar_score = float(output[0][1].item())
-            wind_score = float(output[0][2].item())
+        if model is None:
+            predicted_demand = request.current_demand or DEFAULT_MINIMUM_DEMAND
+            solar_score, wind_score = features[4:6]
+        else:
+            input_tensor = torch.tensor([features], dtype=torch.float32)
+            with torch.no_grad():
+                output = model(input_tensor)
+                predicted_demand = float(output[0][0].item()) * PREDICTED_DEMAND_SCALE
+                solar_score = float(output[0][1].item())
+                wind_score = float(output[0][2].item())
 
         if not (math.isfinite(predicted_demand) and math.isfinite(solar_score) and math.isfinite(wind_score)):
             logger.error('Model produced invalid output')
             raise HTTPException(status_code=500, detail='Prediction model returned invalid output.')
 
+        # Apply the same physical bounds to every solution and the aggregate response.
+        predicted_demand = max(predicted_demand, request.current_demand or DEFAULT_MINIMUM_DEMAND)
+        solar_score = max(0.0, min(solar_score, 1.0))
+        wind_score = max(0.0, min(wind_score, 1.0))
         solutions = []
 
         if solar_score > 0.3 or request.energy_type_preference == 'solar':
@@ -204,7 +212,8 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
         logger.info('Energy prediction completed')
 
         return EnergyPredictionResponse(
-            predicted_demand=max(predicted_demand, request.current_demand if request.current_demand else DEFAULT_MINIMUM_DEMAND),
+            predicted_demand=predicted_demand,
+            demonstration=model is None,
             recommended_solutions=solutions[:4],
             confidence_score=confidence_score,
             timestamp=datetime.now().isoformat()
@@ -220,7 +229,7 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
 @app.get('/health')
 async def health_check():
     """Return service health status."""
-    return {'status': 'UP', 'service': 'energy-predictor', 'model_loaded': True}
+    return {'status': 'UP', 'service': 'energy-predictor', 'model_loaded': model is not None}
 
 
 @app.get('/resources/check')

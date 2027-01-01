@@ -7,7 +7,7 @@ Use a separate record for each release and organization. Keep the reviewer, buil
 - Run the privacy page using a keyboard at phone width. Confirm the review step, Escape, focus return and error announcements. Review a map or chart with a nonvisual alternative. With two synthetic accounts check exports, consent changes and denial of access to another account.
 - The daily cleanup runs at 02:00 UTC. Review the policy before enabling it. Check expired sessions after 90 days, audit entries after two years and disabled accounts with requests older than 30 days. Document any holds, old upload identifiers, backups and downstream retained records separately. Verify deletion effects on restored data.
 - The shared Flyway V4 index definitions no longer rely on a time-dependent predicate. Back up before upgrading. If your installation has an independently patched V4, have a DBA compare the history, indexes and migration checksums with both services. Do not blindly repair the migration history.
-- Keep the collaboration socket private until its access policy has been tested. Rehearse a lost account and verify revocation, incident notification and recovery. Predictions may use random weights. Treat all results as demonstrations until the model and inputs are independently validated.
+- Keep the collaboration socket private until its access policy has been tested. Rehearse a lost account and verify revocation, incident notification and recovery. Check the demonstration flag and verify the provenance of any supplied weights. Treat all results as demonstrations until the model and inputs are independently validated.
 
 ## Section 508 and WCAG 2.1 AA
 
