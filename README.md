@@ -2,10 +2,26 @@
 
 **Mission:** EnergyEquityGrid is free, inspectable software for energy-equity research and planning. It helps nonprofits, universities, researchers, students, and public-interest teams reduce software costs by giving them a self-hosted tool for uploading local energy data, exploring infrastructure context, generating planning estimates, and coordinating community energy work.
 
-![Home page with feature overview, AI assistant, and cookie consent banner](screenshot-01.png)
-![Analyze page with data upload and AI energy predictions](screenshot-02.png)
+## Screenshots
+
+### Home page
+
+![EnergyEquityGrid home page with links to start an analysis or ask the AI assistant](screenshot-01.png)
+
+### Demo analysis
+
+The `demo.admin` account runs an analysis for a sample community of 12,000 people. The [local mock server](mock-server.mjs) returns a demand estimate of 2,160 kW and three options to compare.
+
+![Signed-in analysis showing mock energy demand and recommendations for solar, a microgrid and grid expansion](screenshot-02.png)
+
+<details>
+<summary>3D visualization and collaboration screenshots</summary>
+
 ![3D energy grid visualization with solar, wind, and hydro markers](screenshot-03.png)
+
 ![Collaboration room with shared planning feed and session controls](screenshot-04.png)
+
+</details>
 
 ## The Problem
 
