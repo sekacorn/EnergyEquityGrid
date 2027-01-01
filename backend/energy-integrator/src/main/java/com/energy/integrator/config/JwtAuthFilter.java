@@ -1,9 +1,5 @@
 package com.energy.integrator.config;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,25 +8,35 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import io.jsonwebtoken.JwtParser;
+import java.time.Duration;
 import java.util.Set;
 import java.util.List;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final JwtParser parser;
+    private final NimbusJwtDecoder decoder;
     private static final Set<String> ROLES = Set.of("USER", "ADMIN", "MODERATOR", "ENTERPRISE");
 
     public JwtAuthFilter(@Value("${jwt.secret}") String secret) {
         byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < 64) throw new IllegalStateException("JWT_SECRET must be at least 64 bytes");
-        parser = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(bytes)).require("type", "access").build();
+        if (secret.isBlank() || bytes.length < 64) {
+            throw new IllegalStateException("JWT_SECRET must be at least 64 UTF-8 bytes");
+        }
+        var key = new SecretKeySpec(bytes, "HmacSHA512");
+        decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS512).build();
+        decoder.setJwtValidator(new JwtTimestampValidator(Duration.ZERO));
     }
 
     @Override
@@ -39,11 +45,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
             try {
-                Claims claims = parser.parseSignedClaims(header.substring(7)).getPayload();
-                Long userId = claims.get("userId", Long.class);
-                List<?> roles = claims.get("roles", List.class);
-                if (userId == null || userId <= 0 || claims.getExpiration() == null ||
-                        roles == null || roles.isEmpty() ||
+                Jwt claims = decoder.decode(header.substring(7));
+                Object userId = claims.getClaim("userId");
+                if (!"access".equals(claims.getClaim("type")) || claims.getExpiresAt() == null ||
+                        !(userId instanceof Long || userId instanceof Integer) ||
+                        ((Number) userId).longValue() <= 0 ||
+                        !(claims.getClaim("roles") instanceof List<?> roles) || roles.isEmpty() ||
                         roles.stream().anyMatch(role -> !(role instanceof String) || !ROLES.contains(role))) {
                     throw new IllegalArgumentException("Invalid access claims");
                 }

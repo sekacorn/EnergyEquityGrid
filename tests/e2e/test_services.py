@@ -2,10 +2,12 @@
 End-to-end style tests for local service modules.
 """
 import math
+import runpy
 from pathlib import Path
 import sys
 
 import torch
+from fastapi.testclient import TestClient
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / 'ai-model'))
 
@@ -16,6 +18,27 @@ from llm_service import ENERGY_KNOWLEDGE, generate_response  # noqa: E402
 def test_ai_model_initialization():
     model = EnergyPredictionModel()
     assert model is not None
+
+
+def test_cpu_weights_load_for_prediction(tmp_path, monkeypatch):
+    """Load a synthetic checkpoint without replacing the shared test application."""
+    source = Path(__file__).resolve().parents[2] / "ai-model" / "energy_predictor.py"
+    monkeypatch.chdir(tmp_path)
+    model = EnergyPredictionModel()
+    with torch.no_grad():
+        for param in model.parameters():
+            param.zero_()
+        model.fc4.bias[0] = 1.25
+    torch.save(model.state_dict(), tmp_path / "model.pt")
+
+    local_app = runpy.run_path(str(source))["app"]
+    with TestClient(local_app) as client:
+        assert client.get("/health").json()["model_loaded"] is True
+        response = client.post("/predict", json={"latitude": 1, "longitude": 2})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["demonstration"] is False
+        assert response.json()["predicted_demand"] == 1250.0
 
 
 def test_ai_model_forward_pass():

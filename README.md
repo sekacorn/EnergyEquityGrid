@@ -10,6 +10,12 @@ Set `POSTGRES_PASSWORD` and a shared random `JWT_SECRET` of at least 64 UTF-8 by
 
 Use the [release and deployment review](docs/RELEASE_REVIEW.md) to check Section 508, WCAG 2.1 AA, NIST CSF 2.0, GDPR and EU Cyber Resilience Act applicability. The [component workflow](.github/workflows/component-review.yml) creates a source SBOM and reports advisory matches. Record manual test results and resolve deployment risks before release. These safeguards do not establish certification.
 
+### Dependency review
+
+Both Java services now verify tokens with Spring Security JOSE and Nimbus while retaining HS512 and the existing 64-byte minimum key length. The Python services use PyTorch 2.16.0 and GeoPandas 1.2.1. The frontend upgrades the HTML sanitizer, React Router and Vite. Run `npm ci`, `npm test -- --run --no-file-parallelism` and `npm run build` in `frontend/`. The tests include the formatting rules for chat and troubleshooting responses.
+
+The January 1, 2027 review reduced high and critical advisory matches in the source inventory from 25 to 0. Recheck the [component workflow](.github/workflows/component-review.yml) for newer results and scan the built artifacts and deployment images separately.
+
 ## Screenshots
 
 ### Home page
@@ -142,7 +148,7 @@ Important limitations:
 
 For local service-by-service development, also install:
 
-- Node.js 18+
+- Node.js 22.22.2+ (22.x), 24.15+ (24.x) or 26+
 - Java 17+
 - Python 3.10+
 

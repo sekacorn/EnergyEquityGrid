@@ -1,22 +1,30 @@
 package com.energy.session.service;
 
 import com.energy.session.model.*;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.warrenstrange.googleauth.GoogleAuthenticator;
 import com.warrenstrange.googleauth.GoogleAuthenticatorKey;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.JwtException;
 import org.springframework.transaction.annotation.Transactional;
-import io.jsonwebtoken.SignatureAlgorithm;
-import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
+import javax.crypto.spec.SecretKeySpec;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.List;
@@ -43,14 +51,28 @@ public class AuthenticationService {
     @Autowired
     private UserSessionRepository userSessionRepository;
 
-    @Value("${jwt.secret}")
-    private String jwtSecret;
+    private final NimbusJwtEncoder encoder;
+    private final NimbusJwtDecoder decoder;
+    private final long jwtExpiration;
+    private final long jwtRefreshExpiration;
 
-    @Value("${jwt.expiration}")
-    private Long jwtExpiration;
-
-    @Value("${jwt.refresh-expiration}")
-    private Long jwtRefreshExpiration;
+    public AuthenticationService(@Value("${jwt.secret}") String secret,
+                                 @Value("${jwt.expiration}") long expiration,
+                                 @Value("${jwt.refresh-expiration}") long refreshExpiration) {
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secret.isBlank() || bytes.length < 64) {
+            throw new IllegalStateException("JWT_SECRET must be at least 64 UTF-8 bytes");
+        }
+        var key = new SecretKeySpec(bytes, "HmacSHA512");
+        decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS512).build();
+        decoder.setJwtValidator(new JwtTimestampValidator(Duration.ZERO));
+        encoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
+        if (expiration <= 0 || refreshExpiration <= 0) {
+            throw new IllegalStateException("Set positive token lifetimes in milliseconds");
+        }
+        jwtExpiration = expiration;
+        jwtRefreshExpiration = refreshExpiration;
+    }
 
     @Value("${mfa.issuer}")
     private String mfaIssuer;
@@ -502,13 +524,11 @@ public class AuthenticationService {
     public boolean ownsAccount(String authorization, Long userId) {
         if (authorization == null || !authorization.startsWith("Bearer ")) return false;
         try {
-            var key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-            var signed = Jwts.parser().verifyWith(key).build()
-                .parseSignedClaims(authorization.substring(7));
-            var claims = signed.getPayload();
-            if (!"HS512".equals(signed.getHeader().getAlgorithm())
-                    || !"access".equals(claims.get("type")) || claims.getExpiration() == null
-                    || !userId.equals(claims.get("userId", Long.class))) return false;
+            Jwt claims = decoder.decode(authorization.substring(7));
+            Object id = claims.getClaim("userId");
+            if (!"access".equals(claims.getClaim("type")) || claims.getExpiresAt() == null
+                    || !(id instanceof Long || id instanceof Integer) || userId == null
+                    || userId.longValue() != ((Number) id).longValue()) return false;
             return userRepository.findById(userId)
                 .filter(u -> Boolean.TRUE.equals(u.getEnabled()) && Boolean.TRUE.equals(u.getAccountNonLocked()))
                 .filter(u -> u.getUsername().equals(claims.getSubject())).isPresent();
@@ -518,30 +538,26 @@ public class AuthenticationService {
     }
 
     private String generateToken(User user) {
-        Key key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-
-        return Jwts.builder()
-            .setSubject(user.getUsername())
-            .claim("userId", user.getId())
-            .claim("roles", user.getRoles())
-            .claim("type", "access")
-            .setIssuedAt(new Date())
-            .setExpiration(new Date(System.currentTimeMillis() + jwtExpiration))
-            .signWith(key, SignatureAlgorithm.HS512)
-            .compact();
+        return sign(user, "access", jwtExpiration);
     }
 
     private String generateRefreshToken(User user) {
-        Key key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        return sign(user, "refresh", jwtRefreshExpiration);
+    }
 
-        return Jwts.builder()
-            .setSubject(user.getUsername())
+    private String sign(User user, String type, long lifetime) {
+        Instant now = Instant.now();
+        var claims = JwtClaimsSet.builder()
+            .subject(user.getUsername())
             .claim("userId", user.getId())
-            .claim("type", "refresh")
-            .setIssuedAt(new Date())
-            .setExpiration(new Date(System.currentTimeMillis() + jwtRefreshExpiration))
-            .signWith(key, SignatureAlgorithm.HS512)
-            .compact();
+            .claim("type", type)
+            .issuedAt(now)
+            .expiresAt(now.plusMillis(lifetime));
+        if ("access".equals(type)) {
+            claims.claim("roles", user.getRoles().stream().map(Role::name).toList());
+        }
+        var header = JwsHeader.with(MacAlgorithm.HS512).build();
+        return encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
     }
 
     private Map<String, Object> getUserInfo(User user) {

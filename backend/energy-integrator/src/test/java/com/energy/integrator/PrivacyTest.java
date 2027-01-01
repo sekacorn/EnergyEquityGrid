@@ -7,8 +7,11 @@ import com.energy.integrator.service.AiGatewayService;
 import com.energy.integrator.service.DataIntegrationService;
 import com.energy.integrator.utils.DataParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,9 +45,8 @@ class PrivacyTest {
         String secret = UUID.randomUUID().toString() + UUID.randomUUID();
         var filter = new JwtAuthFilter(secret);
         for (String type : List.of("access", "refresh")) {
-            String token = Jwts.builder().subject(PRIVATE).claim("userId", 42L).claim("roles", List.of("USER"))
-                    .claim("type", type).expiration(new Date(System.currentTimeMillis() + 60000))
-                    .signWith(Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)), Jwts.SIG.HS512).compact();
+            String token = signedToken(secret, JWSAlgorithm.HS512, type, 42L, List.of("USER"),
+                    new Date(System.currentTimeMillis() + 60000));
             var request = new MockHttpServletRequest();
             request.addHeader("Authorization", "Bearer " + token);
             var response = new MockHttpServletResponse();
@@ -53,6 +55,42 @@ class PrivacyTest {
             assertEquals("access".equals(type) ? 200 : 401, response.getStatus());
         }
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    private String signedToken(String secret, JWSAlgorithm algorithm, String type, Object id,
+                               List<String> roles, Date expiry) throws Exception {
+        var claims = new JWTClaimsSet.Builder().subject(PRIVATE).claim("userId", id)
+                .claim("roles", roles).claim("type", type);
+        if (expiry != null) claims.expirationTime(expiry);
+        var token = new SignedJWT(new JWSHeader(algorithm), claims.build());
+        token.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
+        return token.serialize();
+    }
+
+    @Test
+    void rejectsWrongKeyAlgorithmIdentityRolesOrExpiry() throws Exception {
+        String secret = UUID.randomUUID().toString() + UUID.randomUUID();
+        assertThrows(IllegalStateException.class, () -> new JwtAuthFilter(secret.substring(0, 63)));
+        var filter = new JwtAuthFilter(secret);
+        var future = new Date(System.currentTimeMillis() + 60000);
+        var past = new Date(System.currentTimeMillis() - 2000);
+        var roles = List.of("USER");
+        var hs512 = JWSAlgorithm.HS512;
+        for (String token : List.of(
+                signedToken(secret + "x", hs512, "access", 42L, roles, future),
+                signedToken(secret, JWSAlgorithm.HS256, "access", 42L, roles, future),
+                signedToken(secret, hs512, "access", "42", roles, future),
+                signedToken(secret, hs512, "access", 42.5, roles, future),
+                signedToken(secret, hs512, "access", 42L, List.of("UNKNOWN"), future),
+                signedToken(secret, hs512, "access", 42L, roles, null),
+                signedToken(secret, hs512, "access", 42L, roles, past))) {
+            var request = new MockHttpServletRequest();
+            request.addHeader("Authorization", "Bearer " + token);
+            var response = new MockHttpServletResponse();
+            filter.doFilter(request, response, (req, res) -> fail("Invalid token reached the endpoint"));
+            assertEquals(401, response.getStatus());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
     }
 
     @Test

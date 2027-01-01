@@ -1,6 +1,9 @@
 package com.energy.session.service;
 
 import com.energy.session.model.*;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,6 +12,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.TestPropertySource;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
@@ -121,6 +125,40 @@ public class AuthenticationServiceTest {
         assertFalse(authenticationService.ownsAccount(null, 1L));
         user.setEnabled(false);
         assertFalse(authenticationService.ownsAccount(access, 1L));
+    }
+
+    @Test
+    void keepsHs512NumericIdentityRolesAndTokenLifetimes() throws Exception {
+        var user = new User("member", "member@example.invalid", new BCryptPasswordEncoder().encode("pass"));
+        user.setId(4_500_000_000L);
+        user.setEnabled(true);
+        user.setAccountNonLocked(true);
+        user.setMfaEnabled(false);
+        when(userRepository.findByUsername("member")).thenReturn(Optional.of(user));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+        var response = authenticationService.login("member", "pass");
+        String key = "0123456789abcdef".repeat(4);
+        var verifier = new MACVerifier(key.getBytes(StandardCharsets.UTF_8));
+        for (String field : java.util.List.of("token", "refreshToken")) {
+            boolean access = field.equals("token");
+            var signed = SignedJWT.parse((String) response.get(field));
+            assertEquals(JWSAlgorithm.HS512, signed.getHeader().getAlgorithm());
+            assertTrue(signed.verify(verifier));
+            var claims = signed.getJWTClaimsSet();
+            assertEquals(user.getUsername(), claims.getSubject());
+            assertEquals(user.getId(), claims.getLongClaim("userId"));
+            assertEquals(access ? "access" : "refresh", claims.getStringClaim("type"));
+            assertEquals(access ? 14_400_000L : 86_400_000L,
+                    claims.getExpirationTime().getTime() - claims.getIssueTime().getTime());
+            if (access) assertEquals(java.util.List.of("USER"), claims.getStringListClaim("roles"));
+            else assertNull(claims.getClaim("roles"));
+        }
+        String bearer = "Bearer " + response.get("token");
+        assertTrue(authenticationService.ownsAccount(bearer, user.getId()));
+        user.setAccountNonLocked(false);
+        assertFalse(authenticationService.ownsAccount(bearer, user.getId()));
+        assertThrows(IllegalStateException.class, () -> new AuthenticationService("short", 1000, 2000));
     }
 
     @Test
