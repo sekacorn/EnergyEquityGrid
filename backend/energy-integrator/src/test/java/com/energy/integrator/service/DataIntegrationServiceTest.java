@@ -3,11 +3,14 @@ package com.energy.integrator.service;
 import com.energy.integrator.model.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import com.energy.integrator.utils.DataParser;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.io.IOException;
 import java.util.Map;
@@ -20,20 +23,22 @@ import static org.mockito.Mockito.*;
  * Test suite for DataIntegrationService
  * Tests data upload, validation, and integration functionality
  */
-@SpringBootTest
-@ActiveProfiles("test")
+@ExtendWith(MockitoExtension.class)
 public class DataIntegrationServiceTest {
 
-    @Autowired
+    @Spy
+    private DataParser parser = new DataParser();
+
+    @InjectMocks
     private DataIntegrationService dataIntegrationService;
 
-    @MockBean
+    @Mock
     private EnergyDataRepository energyDataRepository;
 
-    @MockBean
+    @Mock
     private CommunityDataRepository communityDataRepository;
 
-    @MockBean
+    @Mock
     private InfrastructureDataRepository infrastructureDataRepository;
 
     private MockMultipartFile energyCsvFile;
@@ -73,12 +78,12 @@ public class DataIntegrationServiceTest {
 
     @Test
     void testUploadEnergyDataCSV_Success() throws IOException {
-        when(energyDataRepository.saveAll(any())).thenReturn(java.util.List.of(new EnergyData()));
+        when(energyDataRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         Map<String, Object> result = dataIntegrationService.uploadEnergyData(energyCsvFile, "testuser");
 
         assertTrue((Boolean) result.get("success"));
-        assertNotNull(result.get("recordsProcessed"));
+        assertEquals(2, result.get("recordsProcessed"));
         verify(energyDataRepository, times(1)).saveAll(any());
     }
 
@@ -94,12 +99,12 @@ public class DataIntegrationServiceTest {
 
     @Test
     void testGetIntegratedData_ReturnsData() {
-        when(energyDataRepository.findByLocationRange(any(), any(), any(), any()))
-            .thenReturn(java.util.List.of(new EnergyData()));
-        when(communityDataRepository.findByLocationRange(any(), any(), any(), any()))
-            .thenReturn(java.util.List.of(new CommunityData()));
-        when(infrastructureDataRepository.findByLocationRange(any(), any(), any(), any()))
-            .thenReturn(java.util.List.of(new InfrastructureData()));
+        when(energyDataRepository.findByLocationRange(any(), any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(java.util.List.of(new EnergyData())));
+        when(communityDataRepository.findByLocationRange(any(), any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(java.util.List.of(new CommunityData())));
+        when(infrastructureDataRepository.findByLocationRange(any(), any(), any(), any(), any()))
+            .thenReturn(new PageImpl<>(java.util.List.of(new InfrastructureData())));
 
         Map<String, Object> result = dataIntegrationService.getIntegratedData(40.7128, -74.0060, 50.0);
 
@@ -107,5 +112,6 @@ public class DataIntegrationServiceTest {
         assertTrue(result.containsKey("energyData"));
         assertTrue(result.containsKey("communityData"));
         assertTrue(result.containsKey("infrastructureData"));
+        assertEquals(1, ((java.util.List<?>) result.get("energyData")).size());
     }
 }

@@ -1,5 +1,6 @@
 package com.energy.integrator.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
@@ -30,10 +31,12 @@ public class CommunityData {
     private Boolean hasGridAccess;
 
     @Column(columnDefinition = "TEXT")
+    @JsonIgnore
     private String geojsonData; // GeoJSON from OpenStreetMap
 
     private LocalDateTime createdAt;
 
+    @JsonIgnore
     private String uploadedBy;
 
     @PrePersist

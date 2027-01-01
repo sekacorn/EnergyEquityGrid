@@ -32,12 +32,11 @@ public class DataIntegrationService {
     private DataParser dataParser;
 
     public Map<String, Object> uploadEnergyData(MultipartFile file, String username) throws IOException {
-        logger.info("Processing energy data upload from user: {}", username);
-
         String filename = file.getOriginalFilename();
         String fileType = getFileExtension(filename);
 
         List<EnergyData> energyDataList = dataParser.parseEnergyData(file, fileType, username);
+        if (energyDataList.isEmpty()) throw new IOException("No usable records");
         List<EnergyData> savedData = energyDataRepository.saveAll(energyDataList);
 
         logger.info("Saved {} energy data records", savedData.size());
@@ -50,12 +49,11 @@ public class DataIntegrationService {
     }
 
     public Map<String, Object> uploadCommunityData(MultipartFile file, String username) throws IOException {
-        logger.info("Processing community data upload from user: {}", username);
-
         String filename = file.getOriginalFilename();
         String fileType = getFileExtension(filename);
 
         List<CommunityData> communityDataList = dataParser.parseCommunityData(file, fileType, username);
+        if (communityDataList.isEmpty()) throw new IOException("No usable records");
         List<CommunityData> savedData = communityDataRepository.saveAll(communityDataList);
 
         logger.info("Saved {} community data records", savedData.size());
@@ -68,12 +66,11 @@ public class DataIntegrationService {
     }
 
     public Map<String, Object> uploadInfrastructureData(MultipartFile file, String username) throws IOException {
-        logger.info("Processing infrastructure data upload from user: {}", username);
-
         String filename = file.getOriginalFilename();
         String fileType = getFileExtension(filename);
 
         List<InfrastructureData> infraDataList = dataParser.parseInfrastructureData(file, fileType, username);
+        if (infraDataList.isEmpty()) throw new IOException("No usable records");
         List<InfrastructureData> savedData = infrastructureDataRepository.saveAll(infraDataList);
 
         logger.info("Saved {} infrastructure data records", savedData.size());

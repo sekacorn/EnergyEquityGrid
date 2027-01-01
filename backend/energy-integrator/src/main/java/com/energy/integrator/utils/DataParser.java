@@ -80,7 +80,7 @@ public class DataParser {
                     data.setUploadedBy(username);
                     dataList.add(data);
                 } catch (IllegalArgumentException | IllegalStateException e) {
-                    logger.warn("Skipping malformed energy CSV row {}: {}", record.getRecordNumber(), e.getMessage());
+                    logger.warn("Skipping malformed energy CSV row {}", record.getRecordNumber());
                 }
             }
         }
@@ -158,7 +158,7 @@ public class DataParser {
                     data.setUploadedBy(username);
                     dataList.add(data);
                 } catch (IllegalArgumentException | IllegalStateException e) {
-                    logger.warn("Skipping malformed community CSV row {}: {}", record.getRecordNumber(), e.getMessage());
+                    logger.warn("Skipping malformed community CSV row {}", record.getRecordNumber());
                 }
             }
         }
@@ -202,11 +202,10 @@ public class DataParser {
                     data.setLongitude(Double.parseDouble(record.get("longitude")));
                     data.setCapacity(record.isMapped("capacity") ? Double.parseDouble(record.get("capacity")) : null);
                     data.setStatus(record.isMapped("status") ? record.get("status") : "unknown");
-                    data.setOwner(record.isMapped("owner") ? record.get("owner") : null);
                     data.setUploadedBy(username);
                     dataList.add(data);
                 } catch (IllegalArgumentException | IllegalStateException e) {
-                    logger.warn("Skipping malformed infrastructure CSV row {}: {}", record.getRecordNumber(), e.getMessage());
+                    logger.warn("Skipping malformed infrastructure CSV row {}", record.getRecordNumber());
                 }
             }
         }
@@ -286,7 +285,7 @@ public class DataParser {
         data.setCommunityName(properties.has("name") ? properties.get("name").asText() : "Unknown");
         data.setPopulation(properties.has("population") ? properties.get("population").asInt() : null);
         data.setEnergyDemand(properties.has("energyDemand") ? properties.get("energyDemand").asDouble() : null);
-        data.setGeojsonData(feature.toString());
+        // Retain mapped attributes only. Unrelated feature properties may identify households.
         data.setUploadedBy(username);
         return data;
     }
@@ -303,7 +302,6 @@ public class DataParser {
         data.setLongitude(node.get("longitude").asDouble());
         data.setCapacity(node.has("capacity") ? node.get("capacity").asDouble() : null);
         data.setStatus(node.has("status") ? node.get("status").asText() : "unknown");
-        data.setOwner(node.has("owner") ? node.get("owner").asText() : null);
         data.setUploadedBy(username);
         return data;
     }

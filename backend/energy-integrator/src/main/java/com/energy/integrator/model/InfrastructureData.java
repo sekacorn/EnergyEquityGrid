@@ -1,5 +1,6 @@
 package com.energy.integrator.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
@@ -25,13 +26,16 @@ public class InfrastructureData {
 
     private String status; // operational, under-maintenance, planned
 
+    @JsonIgnore
     private String owner; // utility company, community, private
 
     @Column(columnDefinition = "TEXT")
+    @JsonIgnore
     private String metadata;
 
     private LocalDateTime createdAt;
 
+    @JsonIgnore
     private String uploadedBy;
 
     @PrePersist

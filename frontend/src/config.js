@@ -3,7 +3,7 @@ export const API_BASE_LLM = import.meta.env.VITE_API_LLM ?? 'http://localhost:80
 export const API_BASE_SESSION = import.meta.env.VITE_API_SESSION ?? 'http://localhost:8082'
 export const API_BASE_INTEGRATOR = import.meta.env.VITE_API_INTEGRATOR ?? 'http://localhost:8081'
 export const API_BASE_AI = import.meta.env.VITE_API_AI ?? API_BASE_INTEGRATOR
-export const API_BASE_AUTH = import.meta.env.VITE_API_AUTH ?? API_BASE_INTEGRATOR
+export const API_BASE_AUTH = import.meta.env.VITE_API_AUTH ?? API_BASE_SESSION
 export const WS_BASE_COLLAB = import.meta.env.VITE_WS_COLLAB ?? 'ws://localhost:8081/ws/collaborate'
 
 // Warn in development if critical env vars are using fallback defaults

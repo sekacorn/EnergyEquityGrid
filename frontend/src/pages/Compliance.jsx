@@ -105,14 +105,15 @@ const usPublicSectorStandards = [
     ]
   },
   {
-    name: 'NIST Cybersecurity Framework',
-    scope: 'Operational cybersecurity governance across identify, protect, detect, respond, and recover functions.',
+    name: 'NIST Cybersecurity Framework 2.0',
+    scope: 'Plan and review outcomes across Govern, Identify, Protect, Detect, Respond and Recover.',
     currentSupport: [
       'The repository provides a deployable architecture, health checks, security headers, authentication controls, and audit-oriented events.',
       'Docker Compose, NGINX, PostgreSQL, Redis, backend services, and tests give teams a concrete system to assess and harden.'
     ],
     ownerActions: [
-      'Create an asset inventory and define risk ownership for the deployment.',
+      'Assign an accountable owner for security, supplier oversight, risk decisions and evidence reviews.',
+      'Inventory assets, community datasets and processing partners. Record access and retention decisions.',
       'Add monitoring, alerting, backup restoration drills, incident playbooks, and vulnerability review cadence.',
       'Document recovery objectives and service continuity expectations for mission-driven users.'
     ]

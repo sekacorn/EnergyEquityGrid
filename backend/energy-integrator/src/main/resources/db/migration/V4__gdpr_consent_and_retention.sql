@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS consent_log (
 CREATE INDEX IF NOT EXISTS idx_consent_log_user_id ON consent_log(user_id);
 CREATE INDEX IF NOT EXISTS idx_consent_log_type ON consent_log(consent_type);
 
--- GDPR Article 5(1)(e): Data retention — auto-purge helper index
-CREATE INDEX IF NOT EXISTS idx_audit_log_retention ON audit_log(created_at) WHERE created_at < NOW() - INTERVAL '2 years';
-CREATE INDEX IF NOT EXISTS idx_user_sessions_retention ON user_sessions(expires_at) WHERE expires_at < NOW() - INTERVAL '90 days';
+-- V3 indexes audit_log(created_at). Apply moving cutoffs in the cleanup
+-- queries because PostgreSQL requires immutable index predicates.
+CREATE INDEX IF NOT EXISTS idx_user_sessions_retention ON user_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_users_deletion ON users(data_deletion_requested_at)
+    WHERE data_deletion_requested_at IS NOT NULL;

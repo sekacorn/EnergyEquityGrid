@@ -1,4 +1,8 @@
 server:
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
   port: 8081
 
 spring:
@@ -7,7 +11,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/energyequitygrid}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 20
@@ -32,7 +36,7 @@ spring:
       max-request-size: 100MB
 
 jwt:
-  secret: ${JWT_SECRET:#{null}}
+  secret: ${JWT_SECRET}
   # NIST AC-12: 4-hour access token lifetime
   expiration: ${JWT_EXPIRATION:14400000}
 

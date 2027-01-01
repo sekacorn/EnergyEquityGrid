@@ -39,11 +39,16 @@ public class AiGatewayService {
         HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, headers);
 
         try {
-            return restTemplate.exchange(url, HttpMethod.POST, request, String.class);
+            ResponseEntity<String> result = restTemplate.exchange(url, HttpMethod.POST, request, String.class);
+            return ResponseEntity.status(result.getStatusCode())
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(result.getBody());
         } catch (HttpStatusCodeException exception) {
             return ResponseEntity.status(exception.getStatusCode())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(exception.getResponseBodyAsString());
+                .cacheControl(CacheControl.noStore())
+                .body("{\"message\":\"AI request failed. Check your input and try again.\"}");
         } catch (Exception exception) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .contentType(MediaType.APPLICATION_JSON)

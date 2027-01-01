@@ -17,6 +17,7 @@ function getOrigin(req) {
 function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': getOrigin(res.req),
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
@@ -246,6 +247,6 @@ const server = http.createServer(async (req, res) => {
   sendJson(res, 404, { message: 'Not found' })
 })
 
-server.listen(port, () => {
-  console.log(`Mock server running at http://localhost:${port}`)
+server.listen(port, '127.0.0.1', () => {
+  console.log(`Mock server running at http://127.0.0.1:${port}`)
 })

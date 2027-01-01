@@ -21,14 +21,14 @@ public class DataRetentionScheduler {
     private AuthenticationService authenticationService;
 
     // Run every day at 02:00 UTC
-    @Scheduled(cron = "0 0 2 * * *")
+    @Scheduled(cron = "0 0 2 * * *", zone = "UTC")
     public void runRetentionCleanup() {
         logger.info("Starting GDPR data retention cleanup");
         try {
             Map<String, Object> result = authenticationService.runRetentionCleanup();
             logger.info("Retention cleanup complete: {}", result);
         } catch (Exception e) {
-            logger.error("Retention cleanup failed: {}", e.getMessage());
+            logger.error("Retention cleanup failed ({})", e.getClass().getSimpleName());
         }
     }
 }

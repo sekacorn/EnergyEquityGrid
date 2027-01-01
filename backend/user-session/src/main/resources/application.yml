@@ -48,7 +48,7 @@ spring:
             scope: openid,profile,email
 
 jwt:
-  secret: ${JWT_SECRET:#{null}}
+  secret: ${JWT_SECRET}
   # NIST AC-12: Session timeout — 4 hours for access tokens (was 24h)
   expiration: ${JWT_EXPIRATION:14400000}
   # NIST AC-12: Refresh tokens valid for 24 hours (was 7 days)

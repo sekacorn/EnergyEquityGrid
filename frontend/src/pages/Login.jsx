@@ -5,8 +5,8 @@ import { apiRequest, getErrorMessage } from '../utils/apiClient'
 
 function Login({ onLogin }) {
   const navigate = useNavigate()
-  const [username, setUsername] = useState('demo.admin')
-  const [password, setPassword] = useState('mock-password')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -24,6 +24,12 @@ function Login({ onLogin }) {
         }
       })
 
+      if (!response.user || !response.token || response.success === false) {
+        setErrorMessage(response.mfaRequired
+          ? 'This sign-in requires a second factor. Contact your administrator for access.'
+          : 'Sign-in failed. Check your credentials and try again.')
+        return
+      }
       onLogin(response.user, response.token)
       navigate('/')
     } catch (error) {
@@ -37,7 +43,7 @@ function Login({ onLogin }) {
     <div className="bg-white rounded-xl shadow p-8 max-w-md mx-auto">
       <h1 className="text-2xl font-bold mb-4">Login</h1>
       <p className="text-slate-600 mb-6">
-        This local screenshot environment uses a mock sign-in. The default demo credentials are prefilled.
+        Use your organization’s account. Sign out before leaving a shared device.
       </p>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>

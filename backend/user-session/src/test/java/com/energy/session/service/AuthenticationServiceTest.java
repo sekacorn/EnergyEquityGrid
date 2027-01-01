@@ -4,9 +4,10 @@ import com.energy.session.model.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -20,8 +21,11 @@ import static org.mockito.Mockito.*;
  * Test suite for AuthenticationService
  * Tests user registration, login, MFA, SSO, and role management
  */
-@SpringBootTest
-@ActiveProfiles("test")
+@SpringJUnitConfig(AuthenticationService.class)
+@TestPropertySource(properties = {
+    "jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "jwt.expiration=14400000", "jwt.refresh-expiration=86400000", "mfa.issuer=Test"
+})
 public class AuthenticationServiceTest {
 
     @Autowired
@@ -41,14 +45,17 @@ public class AuthenticationServiceTest {
 
     @BeforeEach
     void setUp() {
-        // Mock user repository responses
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            if (saved.getId() == null) saved.setId(1L);
+            return saved;
+        });
     }
 
     @Test
     void testRegisterUser_Success() {
         when(userRepository.existsByUsername("testuser")).thenReturn(false);
         when(userRepository.existsByEmail("test@example.com")).thenReturn(false);
-        when(userRepository.save(any(User.class))).thenReturn(new User());
 
         Map<String, Object> result = authenticationService.registerUser(
             "testuser",
@@ -96,15 +103,42 @@ public class AuthenticationServiceTest {
 
     @Test
     void testLogin_Success_NoMFA() {
-        User user = new User("testuser", "test@example.com", "encodedPassword");
+        User user = new User("testuser", "test@example.com", new BCryptPasswordEncoder().encode("password123"));
+        user.setId(1L);
         user.setMfaEnabled(false);
         user.setEnabled(true);
         user.setAccountNonLocked(true);
 
         when(userRepository.findByUsername("testuser")).thenReturn(Optional.of(user));
 
-        // Note: In real test, you would mock password encoder
-        // For now, this demonstrates the test structure
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        var response = authenticationService.login("testuser", "password123");
+        assertEquals(true, response.get("success"));
+        String access = "Bearer " + response.get("token");
+        assertTrue(authenticationService.ownsAccount(access, 1L));
+        assertFalse(authenticationService.ownsAccount(access, 2L));
+        assertFalse(authenticationService.ownsAccount("Bearer " + response.get("refreshToken"), 1L));
+        assertFalse(authenticationService.ownsAccount(null, 1L));
+        user.setEnabled(false);
+        assertFalse(authenticationService.ownsAccount(access, 1L));
+    }
+
+    @Test
+    void cleanupLimitsAuditRetentionAndProcessesOnlyDueAccounts() {
+        var before = LocalDateTime.now();
+        when(auditLogRepository.deleteCreatedBefore(any())).thenReturn(5);
+        when(userRepository.findByEnabledFalseAndDataDeletionRequestedAtBefore(any()))
+            .thenReturn(java.util.List.of());
+        var result = authenticationService.runRetentionCleanup();
+        var after = LocalDateTime.now();
+        assertEquals(5, result.get("expiredAuditEntriesRemoved"));
+        verify(auditLogRepository).deleteCreatedBefore(argThat(t ->
+            !t.isBefore(before.minusYears(2)) && !t.isAfter(after.minusYears(2))));
+        verify(userSessionRepository).deleteExpiredBefore(argThat(t ->
+            !t.isBefore(before.minusDays(90)) && !t.isAfter(after.minusDays(90))));
+        verify(userRepository).findByEnabledFalseAndDataDeletionRequestedAtBefore(argThat(t ->
+            !t.isBefore(before.minusDays(30)) && !t.isAfter(after.minusDays(30))));
+        verify(userRepository, never()).delete(any());
     }
 
     @Test
@@ -207,7 +241,6 @@ public class AuthenticationServiceTest {
     void testLoginWithSSO_NewUser() {
         when(userRepository.findBySsoProviderAndSsoUserId("google", "123456"))
             .thenReturn(Optional.empty());
-        when(userRepository.save(any(User.class))).thenReturn(new User());
 
         Map<String, Object> result = authenticationService.loginWithSso(
             "google",

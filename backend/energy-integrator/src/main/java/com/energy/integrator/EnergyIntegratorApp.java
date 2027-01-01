@@ -23,6 +23,7 @@ public class EnergyIntegratorApp {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
         http
+            .cors(org.springframework.security.config.Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
@@ -30,7 +31,7 @@ public class EnergyIntegratorApp {
                     "/api/data/health",
                     "/api/ai/health",
                     "/ws/collaborate",
-                    "/actuator/**"
+                    "/actuator/health"
                 ).permitAll()
                 .requestMatchers("/api/ai/**", "/api/collaboration/**").authenticated()
                 .anyRequest().authenticated()

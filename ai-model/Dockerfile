@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY energy_predictor.py .
-COPY model.pt . 2>/dev/null || :
+# Mount the verified model.pt at runtime when trained weights are available.
 
 # Expose port
 EXPOSE 8083

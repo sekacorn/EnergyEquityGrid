@@ -11,6 +11,8 @@ from typing import List, Optional
 import torch
 import torch.nn as nn
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -65,7 +67,7 @@ class EnergyPredictionModel(nn.Module):
 
 model = EnergyPredictionModel()
 try:
-    model.load_state_dict(torch.load('model.pt', map_location=torch.device('cpu')))
+    model.load_state_dict(torch.load('model.pt', map_location=torch.device('cpu'), weights_only=True))
     logger.info('Loaded pretrained model')
 except Exception:
     logger.warning('No pretrained model found, using randomly initialized model')
@@ -105,6 +107,18 @@ def encode_preference(preference: Optional[str]) -> float:
     return options.get(normalized, 0.5)
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    return JSONResponse(status_code=422, content={"detail": "Check required fields and valid ranges."})
+
+
+@app.middleware("http")
+async def prevent_storage(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.post('/predict', response_model=EnergyPredictionResponse)
 async def predict_energy_demand(request: EnergyPredictionRequest):
     """Predict energy demand and recommend renewable energy solutions."""
@@ -131,8 +145,7 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
             wind_score = float(output[0][2].item())
 
         if not (math.isfinite(predicted_demand) and math.isfinite(solar_score) and math.isfinite(wind_score)):
-            logger.error('Model produced non-finite output: demand=%s, solar=%s, wind=%s',
-                         predicted_demand, solar_score, wind_score)
+            logger.error('Model produced invalid output')
             raise HTTPException(status_code=500, detail='Prediction model returned invalid output.')
 
         solutions = []
@@ -188,7 +201,7 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
 
         confidence_score = max(0.0, min(0.95, 0.7 + (solar_score + wind_score) / 4))
 
-        logger.info('Prediction completed for location (%s, %s)', request.latitude, request.longitude)
+        logger.info('Energy prediction completed')
 
         return EnergyPredictionResponse(
             predicted_demand=max(predicted_demand, request.current_demand if request.current_demand else DEFAULT_MINIMUM_DEMAND),
@@ -199,8 +212,8 @@ async def predict_energy_demand(request: EnergyPredictionRequest):
 
     except HTTPException:
         raise
-    except Exception as exc:
-        logger.error('Prediction error: %s', str(exc))
+    except Exception:
+        logger.error('Prediction error')
         raise HTTPException(status_code=500, detail='Prediction failed. Please try again later.')
 
 

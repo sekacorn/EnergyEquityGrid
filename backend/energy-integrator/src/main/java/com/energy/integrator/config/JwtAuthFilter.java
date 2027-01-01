@@ -17,55 +17,46 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
+import io.jsonwebtoken.JwtParser;
+import java.util.Set;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    @Value("${jwt.secret}")
-    private String jwtSecret;
+    private final JwtParser parser;
+    private static final Set<String> ROLES = Set.of("USER", "ADMIN", "MODERATOR", "ENTERPRISE");
+
+    public JwtAuthFilter(@Value("${jwt.secret}") String secret) {
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < 64) throw new IllegalStateException("JWT_SECRET must be at least 64 bytes");
+        parser = Jwts.parser().verifyWith(Keys.hmacShaKeyFor(bytes)).require("type", "access").build();
+    }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request,
-                                    HttpServletResponse response,
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        String authHeader = request.getHeader("Authorization");
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            filterChain.doFilter(request, response);
-            return;
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            try {
+                Claims claims = parser.parseSignedClaims(header.substring(7)).getPayload();
+                Long userId = claims.get("userId", Long.class);
+                List<?> roles = claims.get("roles", List.class);
+                if (userId == null || userId <= 0 || claims.getExpiration() == null ||
+                        roles == null || roles.isEmpty() ||
+                        roles.stream().anyMatch(role -> !(role instanceof String) || !ROLES.contains(role))) {
+                    throw new IllegalArgumentException("Invalid access claims");
+                }
+                var authorities = roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
+                // Persist a stable internal reference instead of a login name or email on each upload.
+                var auth = new UsernamePasswordAuthenticationToken("account:" + userId, null, authorities);
+                SecurityContextHolder.getContext().setAuthentication(auth);
+            } catch (JwtException | IllegalArgumentException ignored) {
+                SecurityContextHolder.clearContext();
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                return;
+            }
         }
-
-        String token = authHeader.substring(7);
-
-        try {
-            Key key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
-            Claims claims = Jwts.parserBuilder()
-                .setSigningKey(key)
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-
-            String username = claims.getSubject();
-
-            @SuppressWarnings("unchecked")
-            List<String> roles = (List<String>) claims.get("roles", List.class);
-            List<SimpleGrantedAuthority> authorities = roles == null
-                ? List.of()
-                : roles.stream()
-                    .map(r -> new SimpleGrantedAuthority("ROLE_" + r))
-                    .collect(Collectors.toList());
-
-            UsernamePasswordAuthenticationToken auth =
-                new UsernamePasswordAuthenticationToken(username, null, authorities);
-
-            SecurityContextHolder.getContext().setAuthentication(auth);
-        } catch (JwtException | IllegalArgumentException ignored) {
-            // Invalid token — leave SecurityContext empty; security rules will reject if needed
-        }
-
         filterChain.doFilter(request, response);
     }
 }

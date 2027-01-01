@@ -4,6 +4,8 @@ import com.energy.session.model.*;
 import com.warrenstrange.googleauth.GoogleAuthenticator;
 import com.warrenstrange.googleauth.GoogleAuthenticatorKey;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.JwtException;
+import org.springframework.transaction.annotation.Transactional;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
@@ -61,7 +63,7 @@ public class AuthenticationService {
             AuditLog entry = new AuditLog(eventType, username, null, null, details, success);
             auditLogRepository.save(entry);
         } catch (Exception e) {
-            logger.error("Failed to write audit log: {}", e.getMessage());
+            logger.error("Failed to write audit log ({})", e.getClass().getSimpleName());
         }
     }
 
@@ -117,7 +119,7 @@ public class AuthenticationService {
         // NIST AC-7: Check if account is currently locked out
         if (user.getLockoutUntil() != null && user.getLockoutUntil().isAfter(LocalDateTime.now())) {
             audit("LOGIN", username, "Account locked out", false);
-            logger.warn("Login attempt for locked account: {}", username);
+            logger.warn("Login attempt for locked account");
             return Map.of("success", false, "message", "Account is temporarily locked due to too many failed attempts. Try again later.");
         }
 
@@ -137,7 +139,7 @@ public class AuthenticationService {
                 user.setLockoutUntil(LocalDateTime.now().plusMinutes(LOCKOUT_DURATION_MINUTES));
                 userRepository.save(user);
                 audit("LOGIN", username, "Account locked after " + attempts + " failed attempts", false);
-                logger.warn("Account locked due to {} failed login attempts: {}", attempts, username);
+                logger.warn("Account locked due to {} failed login attempts", attempts);
                 return Map.of("success", false, "message", "Account is temporarily locked due to too many failed attempts. Try again later.");
             }
 
@@ -381,6 +383,7 @@ public class AuthenticationService {
     }
 
     // ─── GDPR Article 17: Right to erasure ───────────────────────────────────
+    @Transactional
     public Map<String, Object> requestDataDeletion(Long userId) {
         Optional<User> userOpt = userRepository.findById(userId);
         if (userOpt.isEmpty()) {
@@ -400,7 +403,7 @@ public class AuthenticationService {
 
         return Map.of(
             "success", true,
-            "message", "Your data deletion request has been received. Your account has been deactivated and will be permanently deleted within 30 days. Contact support to cancel this request."
+            "message", "Your deletion request was recorded and your account disabled. Daily cleanup removes the account after a 30-day grace period."
         );
     }
 
@@ -426,6 +429,7 @@ public class AuthenticationService {
     }
 
     // ─── GDPR Article 7: Consent management ─────────────────────────────────
+    @Transactional
     public Map<String, Object> updateConsent(Long userId, String consentType, boolean granted) {
         Optional<User> userOpt = userRepository.findById(userId);
         if (userOpt.isEmpty()) {
@@ -449,9 +453,7 @@ public class AuthenticationService {
                 user.setConsentAnalyticsAt(now);
             }
             case "privacy_policy" -> {
-                if (granted) {
-                    user.setPrivacyPolicyAcceptedAt(now);
-                }
+                user.setPrivacyPolicyAcceptedAt(granted ? now : null);
             }
             default -> {
                 return Map.of("success", false, "message", "Unknown consent type: " + consentType);
@@ -471,16 +473,13 @@ public class AuthenticationService {
     }
 
     // ─── GDPR Article 5(1)(e): Data retention cleanup ───────────────────────
+    @Transactional
     public Map<String, Object> runRetentionCleanup() {
-        LocalDateTime sessionCutoff = LocalDateTime.now().minusDays(90);
-        int expiredSessions = userSessionRepository.deleteExpiredBefore(sessionCutoff);
-
-        // Delete users who requested deletion more than 30 days ago
-        LocalDateTime deletionCutoff = LocalDateTime.now().minusDays(30);
-        List<User> pendingDeletions = userRepository.findAll().stream()
-            .filter(u -> u.getDataDeletionRequestedAt() != null
-                && u.getDataDeletionRequestedAt().isBefore(deletionCutoff))
-            .toList();
+        LocalDateTime now = LocalDateTime.now();
+        int expiredSessions = userSessionRepository.deleteExpiredBefore(now.minusDays(90));
+        int expiredAudits = auditLogRepository.deleteCreatedBefore(now.minusYears(2));
+        List<User> pendingDeletions =
+            userRepository.findByEnabledFalseAndDataDeletionRequestedAtBefore(now.minusDays(30));
 
         int deletedUsers = 0;
         for (User user : pendingDeletions) {
@@ -489,13 +488,33 @@ public class AuthenticationService {
         }
 
         audit("GDPR_RETENTION", "system",
-            "Retention cleanup: " + expiredSessions + " expired sessions, " + deletedUsers + " deletion requests executed", true);
+            "Retention cleanup: " + expiredSessions + " expired sessions, " + expiredAudits
+                + " expired audit entries, " + deletedUsers + " deletion requests executed", true);
 
         return Map.of(
             "success", true,
             "expiredSessionsRemoved", expiredSessions,
+            "expiredAuditEntriesRemoved", expiredAudits,
             "deletionRequestsExecuted", deletedUsers
         );
+    }
+
+    public boolean ownsAccount(String authorization, Long userId) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return false;
+        try {
+            var key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+            var signed = Jwts.parser().verifyWith(key).build()
+                .parseSignedClaims(authorization.substring(7));
+            var claims = signed.getPayload();
+            if (!"HS512".equals(signed.getHeader().getAlgorithm())
+                    || !"access".equals(claims.get("type")) || claims.getExpiration() == null
+                    || !userId.equals(claims.get("userId", Long.class))) return false;
+            return userRepository.findById(userId)
+                .filter(u -> Boolean.TRUE.equals(u.getEnabled()) && Boolean.TRUE.equals(u.getAccountNonLocked()))
+                .filter(u -> u.getUsername().equals(claims.getSubject())).isPresent();
+        } catch (JwtException | IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private String generateToken(User user) {
@@ -505,6 +524,7 @@ public class AuthenticationService {
             .setSubject(user.getUsername())
             .claim("userId", user.getId())
             .claim("roles", user.getRoles())
+            .claim("type", "access")
             .setIssuedAt(new Date())
             .setExpiration(new Date(System.currentTimeMillis() + jwtExpiration))
             .signWith(key, SignatureAlgorithm.HS512)

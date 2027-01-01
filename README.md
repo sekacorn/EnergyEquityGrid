@@ -2,6 +2,14 @@
 
 **Mission:** EnergyEquityGrid is free, inspectable software for energy-equity research and planning. It helps nonprofits, universities, researchers, students, and public-interest teams reduce software costs by giving them a self-hosted tool for uploading local energy data, exploring infrastructure context, generating planning estimates, and coordinating community energy work.
 
+## Before using real data
+
+The account service checks identity for privacy requests, and the user interface supports keyboard review before deletion. The analysis services keep location coordinates and question text out of routine request logs. The public SSO exchange rejects unverified identities until a trusted provider is integrated.
+
+Set `POSTGRES_PASSWORD` and a shared random `JWT_SECRET` of at least 64 UTF-8 bytes before starting Compose. Set `VITE_PRIVACY_NOTICE_URL` to an HTTPS policy page when building the frontend. For the local mock server only, point `VITE_API_AUTH`, `VITE_API_AI` and `VITE_API_INTEGRATOR` at `http://127.0.0.1:8090`. Review the V4 migration and the daily deletion schedule before upgrading.
+
+Use the [release and deployment review](docs/RELEASE_REVIEW.md) to check Section 508, WCAG 2.1 AA, NIST CSF 2.0, GDPR and EU Cyber Resilience Act applicability. The [component workflow](.github/workflows/component-review.yml) creates a source SBOM and reports advisory matches. Record manual test results and resolve deployment risks before release. These safeguards do not establish certification.
+
 ## Screenshots
 
 ### Home page
@@ -77,6 +85,7 @@ For eligible nonprofits, universities, researchers, students, and public-interes
 git clone https://github.com/sekacorn/EnergyEquityGrid.git
 cd EnergyEquityGrid
 cp .env.example .env
+# Set POSTGRES_PASSWORD and JWT_SECRET in .env before starting
 docker-compose up --build
 ```
 
@@ -121,7 +130,7 @@ Important limitations:
 - The predictor uses `model.pt` if present, but falls back to a randomly initialized PyTorch model when no trained model file exists. Outputs should be treated as demonstration or planning estimates unless a validated model is supplied.
 - The natural-language service is a rules/knowledge-based FastAPI service. It does not currently call an external LLM provider.
 - The 3D viewer ships with sample data by default; connecting uploaded/query data into the viewer is a likely next integration step.
-- SSO configuration is present, but production identity-provider setup still needs deployment-specific configuration and validation.
+- SSO configuration is present. The public exchange remains disabled pending provider verification.
 - Security, privacy, and compliance features are included as implementation scaffolding, but any real deployment should receive a security, legal, and infrastructure review.
 
 ## Quick Start
@@ -145,7 +154,7 @@ cd EnergyEquityGrid
 cp .env.example .env
 ```
 
-Edit `.env` before non-demo use. At minimum, replace `POSTGRES_PASSWORD` and `JWT_SECRET` with deployment-specific values.
+Edit `.env` before starting Compose. At minimum, replace `POSTGRES_PASSWORD` and `JWT_SECRET` with deployment-specific values.
 
 ```bash
 docker-compose up --build

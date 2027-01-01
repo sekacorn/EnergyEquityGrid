@@ -1,6 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Link, NavLink } from 'react-router-dom'
-import { useEffect, useState } from 'react'
-import { ToastContainer } from 'react-toastify'
+import { useEffect, useRef, useState } from 'react'
+import { ToastContainer, toast } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
 import Home from './pages/Home'
 import Analyze from './pages/Analyze'
@@ -16,6 +16,13 @@ import CookieConsent from './components/CookieConsent'
 function App() {
   const [user, setUser] = useState(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const menuToggle = useRef(null)
+  const dismissMenu = (event) => {
+    if (mobileNavOpen && event.key === 'Escape') {
+      setMobileNavOpen(false)
+      menuToggle.current?.focus()
+    }
+  }
 
   const navLinkClassName = ({ isActive }) => (
     `px-3 py-2 rounded-md ${isActive ? 'bg-white/20 text-white' : 'hover:bg-white/10'}`
@@ -63,9 +70,9 @@ function App() {
           Skip to main content
         </a>
 
-        <nav className="shadow-lg bg-slate-900 text-white" aria-label="Primary">
+        <nav className="shadow-lg bg-slate-900 text-white" aria-label="Primary" onKeyDown={dismissMenu}>
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex justify-between h-16">
+            <div className="flex flex-wrap gap-2 justify-between min-h-16 py-2">
               <div className="flex items-center">
                 <Link to="/" className="text-2xl font-bold flex items-center">
                   EnergyEquityGrid
@@ -79,20 +86,21 @@ function App() {
                   <NavLink to="/compliance" className={navLinkClassName}>Compliance</NavLink>
                 </div>
               </div>
-              <div className="flex items-center space-x-4">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
+                  ref={menuToggle}
                   type="button"
                   className="md:hidden px-3 py-2 rounded bg-white/10 hover:bg-white/20"
                   aria-expanded={mobileNavOpen}
-                  aria-controls="mobile-navigation"
+                  aria-controls={mobileNavOpen ? 'mobile-navigation' : undefined}
                   aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
                   onClick={() => setMobileNavOpen((current) => !current)}
                 >
                   Menu
                 </button>
                 {user ? (
-                  <div className="flex items-center space-x-2">
-                    <span className="text-sm">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-sm break-all">
                       {user.username} ({Array.isArray(user.roles) ? user.roles.join(', ') : 'USER'})
                     </span>
                     <button
@@ -134,7 +142,11 @@ function App() {
               <Route path="/collaborate" element={<Collaborate user={user} />} />
               <Route path="/troubleshoot" element={<Troubleshoot />} />
               <Route path="/login" element={<Login onLogin={handleLogin} />} />
-              <Route path="/privacy" element={<Privacy user={user} />} />
+              <Route path="/privacy" element={<Privacy key={user?.id} user={user} onDeleted={() => {
+                handleLogout()
+                document.getElementById('main-content')?.focus()
+                toast.success('Deletion requested. Your account is disabled.')
+              }} />} />
               <Route path="/compliance" element={<Compliance />} />
             </Routes>
           </ErrorBoundary>

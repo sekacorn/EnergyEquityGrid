@@ -26,12 +26,12 @@ public class DataIntegrationController {
             @RequestParam("file") MultipartFile file,
             Authentication authentication) {
         try {
-            String username = authentication != null ? authentication.getName() : "anonymous";
+            String username = authentication.getName();
             Map<String, Object> response = dataIntegrationService.uploadEnergyData(file, username);
             return ResponseEntity.ok(response);
-        } catch (IOException e) {
+        } catch (IOException | java.io.UncheckedIOException | IllegalArgumentException e) {
             return ResponseEntity.badRequest()
-                .body(Map.of("success", false, "message", "Error processing file: " + e.getMessage()));
+                .body(Map.of("success", false, "message", "Unable to read upload. Check the file format and required columns."));
         }
     }
 
@@ -40,12 +40,12 @@ public class DataIntegrationController {
             @RequestParam("file") MultipartFile file,
             Authentication authentication) {
         try {
-            String username = authentication != null ? authentication.getName() : "anonymous";
+            String username = authentication.getName();
             Map<String, Object> response = dataIntegrationService.uploadCommunityData(file, username);
             return ResponseEntity.ok(response);
-        } catch (IOException e) {
+        } catch (IOException | java.io.UncheckedIOException | IllegalArgumentException e) {
             return ResponseEntity.badRequest()
-                .body(Map.of("success", false, "message", "Error processing file: " + e.getMessage()));
+                .body(Map.of("success", false, "message", "Unable to read upload. Check the file format and required columns."));
         }
     }
 
@@ -54,12 +54,12 @@ public class DataIntegrationController {
             @RequestParam("file") MultipartFile file,
             Authentication authentication) {
         try {
-            String username = authentication != null ? authentication.getName() : "anonymous";
+            String username = authentication.getName();
             Map<String, Object> response = dataIntegrationService.uploadInfrastructureData(file, username);
             return ResponseEntity.ok(response);
-        } catch (IOException e) {
+        } catch (IOException | java.io.UncheckedIOException | IllegalArgumentException e) {
             return ResponseEntity.badRequest()
-                .body(Map.of("success", false, "message", "Error processing file: " + e.getMessage()));
+                .body(Map.of("success", false, "message", "Unable to read upload. Check the file format and required columns."));
         }
     }
 

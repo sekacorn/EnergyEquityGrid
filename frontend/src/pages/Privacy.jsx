@@ -1,365 +1,211 @@
-import { useState } from 'react'
-import { toast } from 'react-toastify'
+import { useRef, useState } from 'react'
 import { API_BASE_AUTH } from '../config'
-import { apiRequest, getErrorMessage } from '../utils/apiClient'
+import { apiRequest } from '../utils/apiClient'
 
-function Privacy({ user }) {
+const notice = import.meta.env.VITE_PRIVACY_NOTICE_URL
+const choices = [
+  ['marketing', 'consentMarketing', 'Marketing communications'],
+  ['analytics', 'consentAnalytics', 'Usage analytics']
+]
+
+function Privacy({ user, onDeleted }) {
   const [userData, setUserData] = useState(null)
-  const [loading, setLoading] = useState('')
-  const [consentPrefs, setConsentPrefs] = useState({
-    marketing: false,
-    analytics: false
-  })
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const trigger = useRef(null)
   const userId = user?.id
 
-  const handleAccessData = async () => {
-    if (!userId) {
-      toast.error('You must be logged in to access your data.')
-      return
-    }
-    setLoading('access')
-    try {
-      const response = await apiRequest(`${API_BASE_AUTH}/api/auth/gdpr/access/${userId}`)
-      if (response.success) {
-        setUserData(response.data)
-        if (response.data) {
-          setConsentPrefs({
-            marketing: response.data.consentMarketing || false,
-            analytics: response.data.consentAnalytics || false
-          })
-        }
-        toast.success('Your data has been retrieved.')
-      } else {
-        toast.error(response.message || 'Could not retrieve data.')
-      }
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Unable to retrieve your data.'))
-    } finally {
-      setLoading('')
-    }
+  function cancelDelete() {
+    setConfirming(false)
+    trigger.current?.focus()
   }
 
-  const handleExportData = async () => {
-    if (!userId) return
-    setLoading('export')
+  async function request(action, body) {
+    if (!userId || loading) return
+    setLoading(true)
+    setError('')
+    setMessage('Processing your request…')
     try {
-      const response = await apiRequest(`${API_BASE_AUTH}/api/auth/gdpr/export/${userId}`)
-      if (response.success) {
-        const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
+      const options = action === 'access' || action === 'export'
+        ? { cache: 'no-store' }
+        : { method: 'POST', body }
+      const result = await apiRequest(
+        `${API_BASE_AUTH}/api/auth/gdpr/${action}/${encodeURIComponent(userId)}`, options
+      )
+      if (!result.success) throw new Error()
+      if (action === 'access') {
+        if (!result.data || String(result.data.id) !== String(userId)) throw new Error()
+        setUserData(result.data)
+        setMessage('Account details and saved preferences loaded.')
+      } else if (action === 'consent') {
+        const field = choices.find(([type]) => type === body.consentType)[1]
+        setUserData(previous => ({ ...previous, [field]: body.granted === 'true', consentHistory: null }))
+        setMessage('Preference saved. Select View My Data to refresh your consent history.')
+      } else if (action === 'export') {
+        if (!result.data || String(result.data.id) !== String(userId)) throw new Error()
+        const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' })
         const link = document.createElement('a')
-        link.href = url
-        link.download = `energyequitygrid-data-${user.username}.json`
-        document.body.appendChild(link)
+        link.href = URL.createObjectURL(blob)
+        link.download = 'energyequitygrid-account.json'
         link.click()
-        document.body.removeChild(link)
-        URL.revokeObjectURL(url)
-        toast.success('Your data export has been downloaded.')
-      }
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Unable to export your data.'))
-    } finally {
-      setLoading('')
-    }
-  }
-
-  const handleDeleteRequest = async () => {
-    if (!userId) return
-    setLoading('delete')
-    try {
-      const response = await apiRequest(`${API_BASE_AUTH}/api/auth/gdpr/delete/${userId}`, {
-        method: 'POST'
-      })
-      if (response.success) {
-        toast.success(response.message)
-        setShowDeleteConfirm(false)
+        URL.revokeObjectURL(link.href)
+        setMessage('Download requested. Store the file privately.')
       } else {
-        toast.error(response.message || 'Unable to process deletion request.')
+        setUserData(null)
+        setConfirming(false)
+        setMessage('Deletion requested. This account is now disabled.')
+        onDeleted()
       }
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Unable to process deletion request.'))
+    } catch {
+      setMessage('')
+      setError('Could not confirm your request. Check your connection and sign in again if needed.')
     } finally {
-      setLoading('')
-    }
-  }
-
-  const handleConsentChange = async (consentType, granted) => {
-    if (!userId) return
-    try {
-      const response = await apiRequest(`${API_BASE_AUTH}/api/auth/gdpr/consent/${userId}`, {
-        method: 'POST',
-        body: { consentType, granted: String(granted) }
-      })
-      if (response.success) {
-        setConsentPrefs(prev => ({ ...prev, [consentType]: granted }))
-        toast.success(`${consentType.replace('_', ' ')} consent ${granted ? 'granted' : 'revoked'}.`)
-      }
-    } catch (error) {
-      toast.error(getErrorMessage(error, 'Unable to update consent.'))
+      setLoading(false)
     }
   }
 
   return (
     <div className="space-y-8">
-      <div className="bg-white rounded-xl shadow p-8">
-        <h1 className="text-3xl font-bold mb-4">Privacy Policy</h1>
-        <p className="text-sm text-slate-500 mb-6">
-          Last updated: April 2026. This policy complies with the EU General Data Protection Regulation (GDPR).
+      <section className="bg-white rounded-xl shadow p-6 space-y-4">
+        <h1 className="text-3xl font-bold">Privacy and data rights</h1>
+        <p>
+          The organization running this installation should tell you who controls the data,
+          how to contact them privately, the purposes and lawful bases, recipients, transfers,
+          security measures and retention periods that apply to you.
         </p>
+        {notice && /^https:\/\//i.test(notice)
+          ? <a href={notice} className="block underline">Read your organization’s privacy notice</a>
+          : <p>Ask the operator for its privacy notice before entering personal information.</p>}
+        <h2 className="text-xl font-semibold">What this app stores</h2>
+        <p>
+          Signing in stores your account details and access token in this browser. Sign out on shared devices.
+          Account, consent, session and security records support access and administration.
+          Energy uploads, community locations and collaboration notes may identify people. Use synthetic data in demos.
+        </p>
+        <h2 className="text-xl font-semibold">Retention and requests</h2>
+        <p>
+          The account service schedules daily cleanup of expired sessions after 90 days, audit entries after two years
+          and eligible accounts after a 30-day deletion grace period. Confirm the schedule with the operator.
+          Uploaded datasets, collaboration records, audit entries and backups need separate review.
+        </p>
+        <p>
+          Contact the organization for access, correction, export, restriction, objection, consent withdrawal or erasure
+          across all services. You can also contact the relevant data protection authority about a complaint.
+        </p>
+      </section>
 
-        <div className="prose max-w-none text-slate-700 space-y-4">
-          <h2 className="text-xl font-semibold">1. Data Controller</h2>
-          <p>
-            EnergyEquityGrid is the data controller for personal data collected through this platform.
-            For any privacy inquiries, contact the data protection team at the email listed in the footer.
-          </p>
-
-          <h2 className="text-xl font-semibold">2. What Data We Collect (Art. 13/14)</h2>
-          <ul className="list-disc list-inside space-y-1">
-            <li>Account information: username, email address, hashed password</li>
-            <li>Authentication data: login timestamps, MFA status, session tokens</li>
-            <li>Usage data: uploaded energy/community/infrastructure datasets</li>
-            <li>Collaboration data: planning notes shared in collaboration sessions</li>
-            <li>Technical data: IP address and user agent (for security audit logs)</li>
-          </ul>
-
-          <h2 className="text-xl font-semibold">3. Legal Basis for Processing (Art. 6)</h2>
-          <ul className="list-disc list-inside space-y-1">
-            <li><strong>Consent (Art. 6(1)(a)):</strong> Marketing communications and analytics tracking</li>
-            <li><strong>Contract (Art. 6(1)(b)):</strong> Account management and platform functionality</li>
-            <li><strong>Legitimate interest (Art. 6(1)(f)):</strong> Security logging and fraud prevention</li>
-          </ul>
-
-          <h2 className="text-xl font-semibold">4. Your Rights</h2>
-          <ul className="list-disc list-inside space-y-1">
-            <li><strong>Right of access (Art. 15):</strong> Request a copy of all personal data we hold about you</li>
-            <li><strong>Right to data portability (Art. 20):</strong> Export your data in a machine-readable JSON format</li>
-            <li><strong>Right to erasure (Art. 17):</strong> Request deletion of your account and all associated data</li>
-            <li><strong>Right to withdraw consent (Art. 7):</strong> Revoke any optional consent at any time</li>
-            <li><strong>Right to rectification (Art. 16):</strong> Request correction of inaccurate data</li>
-            <li><strong>Right to lodge a complaint:</strong> You may file a complaint with your national data protection authority</li>
-          </ul>
-
-          <h2 className="text-xl font-semibold">5. Data Retention (Art. 5(1)(e))</h2>
-          <ul className="list-disc list-inside space-y-1">
-            <li>Account data: retained while the account is active, deleted 30 days after a deletion request</li>
-            <li>Session data: expired sessions are purged after 90 days</li>
-            <li>Audit logs: retained for 2 years for security compliance, then purged</li>
-            <li>Consent records: retained for the lifetime of the account plus 3 years</li>
-          </ul>
-
-          <h2 className="text-xl font-semibold">6. Data Security (Art. 32)</h2>
-          <p>
-            We implement appropriate technical and organisational measures including TLS encryption
-            in transit, bcrypt password hashing, database encryption at rest, and role-based access
-            control to protect your personal data.
-          </p>
-
-          <h2 className="text-xl font-semibold">7. International Transfers (Art. 44-49)</h2>
-          <p>
-            If your data is processed outside the EEA, we ensure adequate safeguards are in place
-            through Standard Contractual Clauses or equivalent mechanisms.
-          </p>
-        </div>
-      </div>
-
-      {user && (
-        <>
-          <div className="bg-white rounded-xl shadow p-6">
-            <h2 className="text-2xl font-bold mb-4">Manage Your Consent</h2>
-            <p className="text-slate-600 mb-6">
-              You can grant or revoke optional consent at any time. Data processing consent is required for account functionality.
-            </p>
-
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 border border-slate-200 rounded-lg">
-                <div>
-                  <p className="font-medium">Data Processing</p>
-                  <p className="text-sm text-slate-500">Required for account functionality. Cannot be revoked while your account is active.</p>
-                </div>
-                <span className="px-3 py-1 rounded-full text-sm font-medium bg-emerald-100 text-emerald-800">
-                  Granted
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between p-4 border border-slate-200 rounded-lg">
-                <div>
-                  <label htmlFor="consent-marketing" className="font-medium">Marketing Communications</label>
-                  <p className="text-sm text-slate-500">Receive updates about new features and energy planning resources.</p>
-                </div>
-                <button
-                  id="consent-marketing"
-                  type="button"
-                  onClick={() => handleConsentChange('marketing', !consentPrefs.marketing)}
-                  className={`px-4 py-2 rounded-md text-sm font-semibold ${
-                    consentPrefs.marketing
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  }`}
-                  aria-pressed={consentPrefs.marketing}
-                >
-                  {consentPrefs.marketing ? 'Granted' : 'Revoked'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-4 border border-slate-200 rounded-lg">
-                <div>
-                  <label htmlFor="consent-analytics" className="font-medium">Analytics</label>
-                  <p className="text-sm text-slate-500">Help us improve the platform by allowing usage analytics.</p>
-                </div>
-                <button
-                  id="consent-analytics"
-                  type="button"
-                  onClick={() => handleConsentChange('analytics', !consentPrefs.analytics)}
-                  className={`px-4 py-2 rounded-md text-sm font-semibold ${
-                    consentPrefs.analytics
-                      ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                      : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  }`}
-                  aria-pressed={consentPrefs.analytics}
-                >
-                  {consentPrefs.analytics ? 'Granted' : 'Revoked'}
-                </button>
-              </div>
-            </div>
+      <section className="bg-white rounded-xl shadow p-6 space-y-4" aria-labelledby="rights-title">
+        <h2 id="rights-title" className="text-2xl font-bold">Your Data Rights</h2>
+        <p role="status">{message}</p>
+        <p role="alert" className="text-red-800">{error}</p>
+        {!userId ? <p>Log in to review your account and consent preferences.</p> : <>
+          <p>View or download your account details and consent history. Select View My Data to load your saved preferences.</p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="p-3 border border-slate-500 rounded-lg"
+              aria-disabled={loading} onClick={() => request('access')}>View My Data</button>
+            <button type="button" className="p-3 border border-slate-500 rounded-lg"
+              aria-disabled={loading} onClick={() => request('export')}>Export My Data</button>
+            <button type="button" ref={trigger} className="p-3 text-red-800 border border-red-700 rounded-lg"
+              disabled={loading && !confirming} aria-expanded={confirming}
+              onClick={() => setConfirming(true)}>Delete My Data</button>
           </div>
-
-          <div className="bg-white rounded-xl shadow p-6">
-            <h2 className="text-2xl font-bold mb-4">Your Data Rights</h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <button
-                type="button"
-                onClick={handleAccessData}
-                disabled={loading === 'access'}
-                className="p-4 border border-slate-200 rounded-lg hover:bg-slate-50 text-left"
-              >
-                <h3 className="font-semibold mb-1">View My Data</h3>
-                <p className="text-sm text-slate-600">See all personal data we hold about you (Art. 15).</p>
-                {loading === 'access' && <p className="text-sm text-emerald-700 mt-2">Loading...</p>}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportData}
-                disabled={loading === 'export'}
-                className="p-4 border border-slate-200 rounded-lg hover:bg-slate-50 text-left"
-              >
-                <h3 className="font-semibold mb-1">Export My Data</h3>
-                <p className="text-sm text-slate-600">Download your data as a JSON file (Art. 20).</p>
-                {loading === 'export' && <p className="text-sm text-emerald-700 mt-2">Exporting...</p>}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowDeleteConfirm(true)}
-                className="p-4 border border-red-200 rounded-lg hover:bg-red-50 text-left"
-              >
-                <h3 className="font-semibold text-red-700 mb-1">Delete My Data</h3>
-                <p className="text-sm text-slate-600">Request permanent deletion of your account (Art. 17).</p>
-              </button>
-            </div>
-
-            {showDeleteConfirm && (
-              <div role="alertdialog" aria-labelledby="delete-confirm-title" className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-                <h3 id="delete-confirm-title" className="font-bold text-red-800 mb-2">Confirm Account Deletion</h3>
-                <p className="text-sm text-red-700 mb-4">
-                  This will deactivate your account immediately and permanently delete all your data after 30 days.
-                  You can contact support within that period to cancel.
-                </p>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={handleDeleteRequest}
-                    disabled={loading === 'delete'}
-                    className="px-4 py-2 rounded-md font-semibold text-white bg-red-600 hover:bg-red-700"
-                  >
-                    {loading === 'delete' ? 'Processing...' : 'Yes, Delete My Data'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="px-4 py-2 rounded-md font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                </div>
+          {confirming && (
+            <fieldset className="p-4 bg-red-50 rounded-lg"
+              onKeyDown={event => { if (event.key === 'Escape' && !loading) cancelDelete() }}>
+              <legend className="font-bold text-red-800">Confirm account deletion</legend>
+              <p id="deletion-effect">
+                This disables sign-in immediately. Account deletion becomes eligible after 30 days.
+                Contact the operator separately about uploaded data or records held elsewhere.
+              </p>
+              <div className="flex flex-wrap gap-3 mt-4">
+                <button type="button" autoFocus aria-describedby="deletion-effect"
+                  className="px-4 py-2 border border-slate-500 rounded-md"
+                  aria-disabled={loading} onClick={() => !loading && cancelDelete()}>Cancel</button>
+                <button type="button" className="px-4 py-2 text-white bg-red-800 rounded-md"
+                  aria-disabled={loading} onClick={() => request('delete')}>Confirm deletion request</button>
               </div>
-            )}
-          </div>
-
-          {userData && (
-            <div className="bg-white rounded-xl shadow p-6">
-              <h2 className="text-2xl font-bold mb-4">Your Personal Data</h2>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <caption className="sr-only">Personal data held for your account</caption>
-                  <thead>
-                    <tr className="text-left border-b border-slate-200">
-                      <th scope="col" className="py-2 pr-4 font-semibold">Field</th>
-                      <th scope="col" className="py-2 pr-4 font-semibold">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(userData)
-                      .filter(([key]) => key !== 'consentHistory')
-                      .map(([key, value]) => (
-                        <tr key={key} className="border-b border-slate-100">
-                          <td className="py-2 pr-4 font-medium text-slate-700">{key}</td>
-                          <td className="py-2 pr-4 text-slate-600">
-                            {value === null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {userData.consentHistory && userData.consentHistory.length > 0 && (
-                <div className="mt-6">
-                  <h3 className="font-semibold mb-2">Consent History</h3>
-                  <table className="min-w-full text-sm">
-                    <caption className="sr-only">History of consent changes</caption>
-                    <thead>
-                      <tr className="text-left border-b border-slate-200">
-                        <th scope="col" className="py-2 pr-4">Type</th>
-                        <th scope="col" className="py-2 pr-4">Status</th>
-                        <th scope="col" className="py-2 pr-4">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {userData.consentHistory.map((entry, idx) => (
-                        <tr key={idx} className="border-b border-slate-100">
-                          <td className="py-2 pr-4">{entry.consentType}</td>
-                          <td className="py-2 pr-4">
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                              entry.granted ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                            }`}>
-                              {entry.granted ? 'Granted' : 'Revoked'}
-                            </span>
-                          </td>
-                          <td className="py-2 pr-4 text-slate-600">
-                            {new Date(entry.createdAt).toLocaleString()}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            </fieldset>
           )}
-        </>
-      )}
+          {userData && (
+            <fieldset>
+              <legend className="font-bold">Optional consent</legend>
+              {choices.map(([type, field, label]) => (
+                <div key={type} className="py-2">
+                  <button type="button" aria-pressed={Boolean(userData[field])} aria-disabled={loading}
+                    onClick={() => request('consent', { consentType: type, granted: String(!userData[field]) })}
+                    className="px-3 py-2 border border-slate-500 rounded-md">
+                    {label}
+                  </button>
+                  <span className="ml-2">{userData[field] ? 'Granted' : 'Not granted'}</span>
+                </div>
+              ))}
+            </fieldset>
+          )}
+        </>}
+      </section>
 
-      {!user && (
-        <div className="bg-white rounded-xl shadow p-6 text-center">
-          <p className="text-slate-600">
-            Log in to manage your consent preferences and exercise your data rights.
-          </p>
+      {userId && userData && (
+      <div className="bg-white rounded-xl shadow p-6">
+        <h2 className="text-2xl font-bold mb-4">Your Personal Data</h2>
+        <div role="region" aria-label="Account data" tabIndex={0} className="overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <caption className="sr-only">Personal data held for your account</caption>
+            <thead>
+              <tr className="text-left border-b border-slate-200">
+                <th scope="col" className="py-2 pr-4 font-semibold">Field</th>
+                <th scope="col" className="py-2 pr-4 font-semibold">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(userData)
+                .filter(([key]) => key !== 'consentHistory')
+                .map(([key, value]) => (
+                  <tr key={key} className="border-b border-slate-100">
+                    <td className="py-2 pr-4 font-medium text-slate-700">{key}</td>
+                    <td className="py-2 pr-4 text-slate-600">
+                      {value === null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
         </div>
+
+        {userData.consentHistory && userData.consentHistory.length > 0 && (
+          <div role="region" aria-label="Consent history" tabIndex={0} className="mt-6 overflow-x-auto">
+            <h3 className="font-semibold mb-2">Consent History</h3>
+            <table className="min-w-full text-sm">
+              <caption className="sr-only">History of consent changes</caption>
+              <thead>
+                <tr className="text-left border-b border-slate-200">
+                  <th scope="col" className="py-2 pr-4">Type</th>
+                  <th scope="col" className="py-2 pr-4">Status</th>
+                  <th scope="col" className="py-2 pr-4">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {userData.consentHistory.map((entry, idx) => (
+                  <tr key={idx} className="border-b border-slate-100">
+                    <td className="py-2 pr-4">{entry.consentType}</td>
+                    <td className="py-2 pr-4">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                        entry.granted ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                      }`}>
+                        {entry.granted ? 'Granted' : 'Revoked'}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-4 text-slate-600">
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       )}
     </div>
   )

@@ -1,5 +1,6 @@
 package com.energy.integrator.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
@@ -29,10 +30,12 @@ public class EnergyData {
     private Double currentCapacity;
 
     @Column(columnDefinition = "TEXT")
+    @JsonIgnore
     private String metadata; // JSON metadata
 
     private LocalDateTime createdAt;
 
+    @JsonIgnore
     private String uploadedBy;
 
     @PrePersist

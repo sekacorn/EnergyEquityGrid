@@ -31,14 +31,20 @@ function CookieConsent() {
     setVisible(false)
   }
 
-  if (!visible) return null
+  if (!visible) return (
+    <div className="text-center">
+      <button type="button" className="underline p-3" onClick={() => setVisible(true)}>
+        Change browser storage preferences
+      </button>
+    </div>
+  )
 
   return (
     <div
-      role="dialog"
+      role="region"
       aria-labelledby="cookie-consent-heading"
       aria-describedby="cookie-consent-description"
-      className="fixed bottom-0 left-0 right-0 z-50 bg-slate-900 text-white p-4 shadow-lg border-t border-slate-700"
+      className="bg-slate-900 text-white p-4 shadow-lg border-t border-slate-700"
     >
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center gap-4">
         <div className="flex-1">
@@ -52,10 +58,10 @@ function CookieConsent() {
             <Link to="/privacy" className="underline hover:text-white">
               Privacy Policy
             </Link>{' '}
-            for details. You can change your preferences at any time on the Privacy page.
+            for details. These settings apply to this browser. Review account choices separately on the privacy page.
           </p>
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button
             type="button"
             onClick={() => handleAccept('essential')}

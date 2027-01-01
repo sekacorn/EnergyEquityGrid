@@ -51,24 +51,22 @@ public class AuthenticationController {
 
     @PostMapping("/sso/login")
     public ResponseEntity<Map<String, Object>> ssoLogin(@RequestBody Map<String, String> request) {
-        String ssoProvider = request.get("ssoProvider");
-        String ssoUserId = request.get("ssoUserId");
-        String email = request.get("email");
-        String name = request.get("name");
+        // An assertion from the browser is not a verified identity provider response.
+        return ResponseEntity.status(403).body(Map.of("success", false, "message",
+            "SSO requires a verified identity provider integration."));
+    }
 
-        if (ssoProvider == null || ssoUserId == null || email == null || name == null) {
-            return ResponseEntity.badRequest().body(Map.of(
-                "success", false,
-                "message", "ssoProvider, ssoUserId, email, and name are required"
-            ));
+    private void requireOwner(String authorization, Long userId) {
+        if (!authenticationService.ownsAccount(authorization, userId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "Account access denied");
         }
-
-        Map<String, Object> response = authenticationService.loginWithSso(ssoProvider, ssoUserId, email, name);
-        return ResponseEntity.ok(response);
     }
 
     @PostMapping("/mfa/enable")
-    public ResponseEntity<Map<String, Object>> enableMfa(@RequestBody Map<String, String> request) {
+    public ResponseEntity<Map<String, Object>> enableMfa(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, String> request) {
         String userIdStr = request.get("userId");
         if (userIdStr == null) {
             return ResponseEntity.badRequest().body(Map.of(
@@ -79,6 +77,7 @@ public class AuthenticationController {
 
         try {
             Long userId = Long.parseLong(userIdStr);
+            requireOwner(authorization, userId);
             Map<String, Object> response = authenticationService.enableMfa(userId);
             return ResponseEntity.ok(response);
         } catch (NumberFormatException e) {
@@ -115,7 +114,9 @@ public class AuthenticationController {
     }
 
     @PostMapping("/promote/moderator")
-    public ResponseEntity<Map<String, Object>> promoteToModerator(@RequestBody Map<String, String> request) {
+    public ResponseEntity<Map<String, Object>> promoteToModerator(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, String> request) {
         String userIdStr = request.get("userId");
         String adminIdStr = request.get("adminId");
 
@@ -129,6 +130,7 @@ public class AuthenticationController {
         try {
             Long userId = Long.parseLong(userIdStr);
             Long adminId = Long.parseLong(adminIdStr);
+            requireOwner(authorization, adminId);
             Map<String, Object> response = authenticationService.promoteToModerator(userId, adminId);
             return ResponseEntity.ok(response);
         } catch (NumberFormatException e) {
@@ -140,7 +142,9 @@ public class AuthenticationController {
     }
 
     @PostMapping("/promote/admin")
-    public ResponseEntity<Map<String, Object>> promoteToAdmin(@RequestBody Map<String, String> request) {
+    public ResponseEntity<Map<String, Object>> promoteToAdmin(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody Map<String, String> request) {
         String userIdStr = request.get("userId");
         String adminIdStr = request.get("adminId");
 
@@ -154,6 +158,7 @@ public class AuthenticationController {
         try {
             Long userId = Long.parseLong(userIdStr);
             Long adminId = Long.parseLong(adminIdStr);
+            requireOwner(authorization, adminId);
             Map<String, Object> response = authenticationService.promoteToAdmin(userId, adminId);
             return ResponseEntity.ok(response);
         } catch (NumberFormatException e) {
@@ -170,7 +175,10 @@ public class AuthenticationController {
      * GDPR Article 15: Right of access — returns all personal data held for the user.
      */
     @GetMapping("/gdpr/access/{userId}")
-    public ResponseEntity<Map<String, Object>> gdprAccess(@PathVariable Long userId) {
+    public ResponseEntity<Map<String, Object>> gdprAccess(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Long userId) {
+        requireOwner(authorization, userId);
         Map<String, Object> response = authenticationService.getUserData(userId);
         return ResponseEntity.ok(response);
     }
@@ -179,7 +187,10 @@ public class AuthenticationController {
      * GDPR Article 20: Right to data portability — exports user data as JSON.
      */
     @GetMapping("/gdpr/export/{userId}")
-    public ResponseEntity<Map<String, Object>> gdprExport(@PathVariable Long userId) {
+    public ResponseEntity<Map<String, Object>> gdprExport(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Long userId) {
+        requireOwner(authorization, userId);
         Map<String, Object> response = authenticationService.exportUserData(userId);
         return ResponseEntity.ok(response);
     }
@@ -188,7 +199,10 @@ public class AuthenticationController {
      * GDPR Article 17: Right to erasure — initiates a 30-day deletion request.
      */
     @PostMapping("/gdpr/delete/{userId}")
-    public ResponseEntity<Map<String, Object>> gdprDelete(@PathVariable Long userId) {
+    public ResponseEntity<Map<String, Object>> gdprDelete(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable Long userId) {
+        requireOwner(authorization, userId);
         Map<String, Object> response = authenticationService.requestDataDeletion(userId);
         return ResponseEntity.ok(response);
     }
@@ -199,8 +213,10 @@ public class AuthenticationController {
      */
     @PostMapping("/gdpr/consent/{userId}")
     public ResponseEntity<Map<String, Object>> gdprConsent(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable Long userId,
             @RequestBody Map<String, String> request) {
+        requireOwner(authorization, userId);
         String consentType = request.get("consentType");
         String grantedStr = request.get("granted");
 

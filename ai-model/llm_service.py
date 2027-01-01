@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -71,7 +73,7 @@ ENERGY_KNOWLEDGE = {
 
 
 def detect_topic(query: str) -> str:
-    lowered = query.lower()
+    lowered = query.lower().replace("energyequitygrid", "")
     if 'solar' in lowered:
         return 'solar'
     if 'wind' in lowered:
@@ -114,19 +116,31 @@ def generate_response(query: str) -> tuple[str, list[str]]:
     return response, suggestions
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    return JSONResponse(status_code=422, content={"detail": "Check required fields and valid ranges."})
+
+
+@app.middleware("http")
+async def prevent_storage(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.post('/query', response_model=QueryResponse)
 async def process_query(request: QueryRequest):
     """Process a natural language query about energy planning."""
     try:
-        logger.info('Processing query: %s', request.query[:50])
+        logger.info('Processing guidance request')
         response, suggestions = generate_response(request.query)
         return QueryResponse(
             response=response,
             suggestions=suggestions,
             timestamp=datetime.now().isoformat()
         )
-    except Exception as exc:
-        logger.error('Query processing error: %s', str(exc))
+    except Exception:
+        logger.error('Query processing error')
         raise HTTPException(status_code=500, detail='Query processing failed. Please try again later.')
 
 
@@ -172,8 +186,8 @@ async def troubleshoot(request: QueryRequest):
             ],
             'timestamp': datetime.now().isoformat()
         }
-    except Exception as exc:
-        logger.error('Troubleshooting error: %s', str(exc))
+    except Exception:
+        logger.error('Troubleshooting error')
         raise HTTPException(status_code=500, detail='Troubleshooting failed. Please try again later.')
 
 
