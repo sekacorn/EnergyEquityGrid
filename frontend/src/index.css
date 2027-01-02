@@ -8,6 +8,7 @@
 }
 
 body {
+  overflow-wrap: anywhere;
   margin: 0;
   font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -48,6 +49,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 a:focus-visible {
+  box-shadow: 0 0 0 2px white;
   outline: 3px solid #0f766e;
   outline-offset: 2px;
 }

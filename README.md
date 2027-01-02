@@ -296,3 +296,11 @@ The production web build uses the page origin for API requests and collaboration
 For MFA accounts the browser requests a code after the password is accepted. The service issues a single-use challenge for five minutes and allows up to five tries. A new password login replaces the previous challenge. Session workers share the PostgreSQL challenge store. Stop older workers when deploying V5. Pending in-memory challenges require a fresh sign-in. The [upgrade rehearsal](tests/upgrade.sh) compares both services' migrations, restores V3 into a separate database and checks V4 consent defaults, retention indexes and the V5 upgrade. Back up your installation and verify your retention rules separately. Check code expiry, retry by keyboard and cancellation with synthetic accounts.
 
 The local mock and missing-checkpoint responses are labeled as demonstrations. Their costs and timelines are examples, and the web page hides confidence for these results. Revalidate the model and its estimates before making budget decisions. Check the [component inventory](.github/workflows/component-review.yml) and run `npm audit` for the web build.
+
+## Accessibility verification
+
+From `frontend`, run `npm ci --ignore-scripts`, `npm run build` and `node tests/keyboard.cjs` with Google Chrome installed. The browser check uses a loopback preview, synthetic data and axe-core rules tagged WCAG 2.0 or 2.1 A/AA. It checks page width and clipping at 320 CSS pixels with increased line, paragraph, word and letter spacing.
+
+Seven states passed locally, including the cookie choices, login, deletion review and denial, account details, energy sites and the WebGL fallback. Keyboard checks cover skip navigation, Escape and focus return, consent changes, a synthetic export and arrow-key scrolling through all five sites. Chrome with WebGL also verified camera rotation, tilt, pan, zoom and reset. The map now has buttons with a live readout and an independent table. The landing heading wraps and solar totals have stronger contrast.
+
+These checks support Section 508 and WCAG 2.1 AA review. [Complete the release review](docs/RELEASE_REVIEW.md) with screen readers, browser zoom and deployed content before making a conformance claim.

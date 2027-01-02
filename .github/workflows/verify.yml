@@ -21,6 +21,7 @@ jobs:
           npm test -- --run --no-file-parallelism
       - run: |
           npm run build
+          node tests/keyboard.cjs
   backend:
     runs-on: ubuntu-latest
     services:
