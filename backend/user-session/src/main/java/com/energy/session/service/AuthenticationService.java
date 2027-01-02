@@ -78,6 +78,7 @@ public class AuthenticationService {
     private String mfaIssuer;
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private final MfaChallenges challenges = new MfaChallenges(java.time.Clock.systemUTC());
     private final GoogleAuthenticator gAuth = new GoogleAuthenticator();
 
     private void audit(String eventType, String username, String details, boolean success) {
@@ -186,6 +187,7 @@ public class AuthenticationService {
             return Map.of(
                 "success", true,
                 "requiresMfa", true,
+                "challengeId", challenges.issue(user.getId()),
                 "userId", user.getId()
             );
         }
@@ -264,24 +266,19 @@ public class AuthenticationService {
         );
     }
 
-    public Map<String, Object> verifyMfa(Long userId, int code) {
-        Optional<User> userOpt = userRepository.findById(userId);
-
-        if (userOpt.isEmpty()) {
-            return Map.of("success", false, "message", "User not found");
-        }
-
-        User user = userOpt.get();
-
-        if (!user.getMfaEnabled() || user.getMfaSecret() == null) {
-            return Map.of("success", false, "message", "MFA not enabled");
-        }
-
-        boolean isValid = gAuth.authorize(user.getMfaSecret(), code);
-
-        if (!isValid) {
-            audit("MFA_VERIFY", user.getUsername(), "Invalid MFA code", false);
-            return Map.of("success", false, "message", "Invalid MFA code");
+    public Map<String, Object> verifyMfa(Long userId, String challengeId, int code) {
+        User user = userRepository.findById(userId).orElse(null);
+        boolean eligible = user != null && Boolean.TRUE.equals(user.getEnabled())
+            && Boolean.TRUE.equals(user.getAccountNonLocked()) && Boolean.TRUE.equals(user.getMfaEnabled())
+            && user.getMfaSecret() != null;
+        var outcome = eligible
+            ? challenges.verify(userId, challengeId, () -> gAuth.authorize(user.getMfaSecret(), code))
+            : MfaChallenges.Outcome.EXPIRED;
+        if (outcome != MfaChallenges.Outcome.VERIFIED) {
+            if (user != null) audit("MFA_VERIFY", user.getUsername(), "Challenge not verified", false);
+            boolean expired = outcome == MfaChallenges.Outcome.EXPIRED;
+            return Map.of("success", false, "challengeExpired", expired,
+                "message", expired ? "Sign in again to request a new code." : "Invalid MFA code");
         }
 
         user.setLastLogin(LocalDateTime.now());

@@ -98,6 +98,7 @@ const server = http.createServer(async (req, res) => {
     const body = await collectBody(req)
     const baseDemand = Math.max(850, Number(body.population || 1000) * 0.18)
     sendJson(res, 200, {
+      demonstration: true,
       predicted_demand: baseDemand,
       confidence_score: 0.87,
       timestamp: new Date().toISOString(),

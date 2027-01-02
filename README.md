@@ -6,7 +6,7 @@
 
 The account service checks identity for privacy requests, and the user interface supports keyboard review before deletion. The analysis services keep location coordinates and question text out of routine request logs. The public SSO exchange rejects unverified identities until a trusted provider is integrated.
 
-Set `POSTGRES_PASSWORD` and a shared random `JWT_SECRET` of at least 64 UTF-8 bytes before starting Compose. Set `VITE_PRIVACY_NOTICE_URL` to an HTTPS policy page when building the frontend. For the local mock server only, point `VITE_API_AUTH`, `VITE_API_AI` and `VITE_API_INTEGRATOR` at `http://127.0.0.1:8090`. Review the V4 migration and the daily deletion schedule before upgrading.
+Set `POSTGRES_PASSWORD` and a shared random `JWT_SECRET` of at least 64 UTF-8 bytes before starting Compose. Set `VITE_PRIVACY_NOTICE_URL` to an HTTPS policy page when building the frontend. For the local mock server with Vite development mode only, point `VITE_API_AUTH`, `VITE_API_AI` and `VITE_API_INTEGRATOR` at `http://127.0.0.1:8090`. Review the V4 migration and the daily deletion schedule before upgrading.
 
 Use the [release and deployment review](docs/RELEASE_REVIEW.md) to check Section 508, WCAG 2.1 AA, NIST CSF 2.0, GDPR and EU Cyber Resilience Act applicability. The [component workflow](.github/workflows/component-review.yml) creates a source SBOM and reports advisory matches. Record manual test results and resolve deployment risks before release. These safeguards do not establish certification.
 
@@ -170,7 +170,7 @@ docker-compose up --build
 
 | Service | URL |
 | --- | --- |
-| Frontend | http://localhost:3000 |
+| Frontend through NGINX | http://localhost:3000 |
 | NGINX gateway | http://localhost:8080 |
 | Energy integrator API | http://localhost:8081 |
 | User session API | http://localhost:8082 |
@@ -221,11 +221,11 @@ Start from `.env.example`. Key settings include:
 | `JWT_EXPIRATION` | Access token lifetime |
 | `JWT_REFRESH_EXPIRATION` | Refresh token lifetime |
 | `ALLOWED_ORIGINS` | CORS allowed origins |
-| `VITE_API_AI` | Frontend AI gateway base URL |
-| `VITE_API_AUTH` | Frontend auth API base URL |
-| `VITE_API_INTEGRATOR` | Frontend data API base URL |
-| `VITE_API_SESSION` | Frontend session service base URL |
-| `VITE_WS_COLLAB` | Collaboration WebSocket URL |
+| `VITE_API_AI` | Development only. Frontend AI gateway base URL |
+| `VITE_API_AUTH` | Development only. Frontend auth API base URL |
+| `VITE_API_INTEGRATOR` | Development only. Frontend data API base URL |
+| `VITE_API_SESSION` | Development only. Frontend session service base URL |
+| `VITE_WS_COLLAB` | Development only. Collaboration WebSocket URL |
 | `AI_PREDICTOR_URL` | Backend URL for the prediction service |
 | `AI_LLM_URL` | Backend URL for the planning guidance service |
 | `GOOGLE_CLIENT_ID`, `AZURE_CLIENT_ID`, `OKTA_CLIENT_ID` | Optional SSO provider configuration |
@@ -286,3 +286,11 @@ EnergyEquityGrid/
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+## Routing, sign-in and estimates
+
+The production web build uses the page origin for API requests and collaboration sockets. Compose publishes both 3000 and 8080 through the same gateway. Keep the public host and port intact on upstream requests. Serve the build through the gateway. The API and WebSocket overrides in the configuration table apply to Vite development only.
+
+For MFA accounts the browser requests a code after the password is accepted. The service issues a single-use challenge for five minutes and allows up to five tries. A new password login replaces the previous challenge. Pending challenges live in one session service process. Use a shared, atomic challenge store before scaling across instances. Check code expiry, retry by keyboard and cancellation with synthetic accounts.
+
+The local mock and missing-checkpoint responses are labeled as demonstrations. Their costs and timelines are examples, and the web page hides confidence for these results. Revalidate the model and its estimates before making budget decisions. Check the [component inventory](.github/workflows/component-review.yml) and run `npm audit` for the web build.

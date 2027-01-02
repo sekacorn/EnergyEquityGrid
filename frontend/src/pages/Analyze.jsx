@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
 import DataUpload from '../components/DataUpload'
 import { API_BASE_AI } from '../config'
@@ -16,9 +16,18 @@ function Analyze() {
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
+  const pending = useRef(null)
+  const demo = predictions?.demonstration === true
+
+  useEffect(() => () => pending.current?.abort(), [])
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target
+    pending.current?.abort()
+    setLoading(false)
+    setPredictions(null)
+    setErrorMessage('')
+    setStatusMessage('')
     setFormData((current) => ({
       ...current,
       [name]: type === 'checkbox' ? checked : value
@@ -26,6 +35,7 @@ function Analyze() {
   }
 
   const handlePredict = async () => {
+    setPredictions(null)
     const lat = parseFloat(formData.latitude)
     const lon = parseFloat(formData.longitude)
     const pop = parseInt(formData.population, 10)
@@ -46,6 +56,8 @@ function Analyze() {
       return
     }
 
+    const request = new AbortController()
+    pending.current = request
     setLoading(true)
     setErrorMessage('')
     setStatusMessage('Generating predictions...')
@@ -53,6 +65,7 @@ function Analyze() {
     try {
       const response = await apiRequest(`${API_BASE_AI}/api/ai/predict`, {
         method: 'POST',
+        signal: request.signal,
         body: {
           latitude: lat,
           longitude: lon,
@@ -62,16 +75,29 @@ function Analyze() {
         }
       })
 
+      if (request.signal.aborted) return
+      if (typeof response?.demonstration !== 'boolean' ||
+          !Number.isFinite(response.predicted_demand) ||
+          !Array.isArray(response.recommended_solutions)) {
+        setErrorMessage('The service did not return a verified result type and estimate. Please try again.')
+        setStatusMessage('')
+        return
+      }
       setPredictions(response)
-      setStatusMessage('Predictions generated successfully.')
-      toast.success('Predictions generated successfully.')
+      setStatusMessage(response.demonstration
+        ? 'Demonstration only. Sample figures are shown below. Do not use them for planning or budgets.'
+        : 'Model estimates are ready for review.')
     } catch (error) {
+      if (request.signal.aborted) return
       const message = getErrorMessage(error, 'Error generating predictions.')
       setErrorMessage(message)
       setStatusMessage('')
       toast.error(message)
     } finally {
-      setLoading(false)
+      if (pending.current === request) {
+        pending.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -169,7 +195,7 @@ function Analyze() {
               <label htmlFor="analyze-grid-access" className="text-sm text-slate-700">Has Grid Access</label>
             </div>
 
-            <div id="analyze-status" aria-live="polite" className="text-sm text-slate-600">
+            <div id="analyze-status" role="status" aria-atomic="true" className="text-sm text-slate-700">
               {statusMessage}
             </div>
             {errorMessage && (
@@ -183,7 +209,7 @@ function Analyze() {
               disabled={loading}
               className={`w-full py-3 px-4 rounded-md font-semibold text-white ${
                 loading
-                  ? 'bg-slate-400 cursor-not-allowed'
+                  ? 'bg-slate-700 cursor-not-allowed'
                   : 'bg-emerald-700 hover:bg-emerald-800'
               }`}
             >
@@ -194,20 +220,30 @@ function Analyze() {
       </div>
 
       {predictions && (
-        <div className="bg-white rounded-xl shadow p-6" aria-live="polite">
-          <h2 className="text-2xl font-bold mb-4">Recommended Solutions</h2>
+        <section className="bg-white rounded-xl shadow p-6" aria-labelledby="estimate-heading">
+          <h2 id="estimate-heading" className="text-2xl font-bold mb-4">
+            {demo ? 'Demonstration only' : 'Recommended Solutions'}
+          </h2>
+          {demo && (
+            <p className="mb-4 rounded-lg border border-amber-700 bg-amber-50 p-4 font-medium text-amber-950">
+              No trained model was loaded. The examples below illustrate the tool.
+              Do not use these figures for planning, funding or purchasing decisions.
+            </p>
+          )}
 
           <div className="mb-4 p-4 bg-cyan-50 rounded-lg">
             <div className="text-lg font-semibold">
-              Predicted Energy Demand: {predictions.predicted_demand?.toFixed(2) ?? 'N/A'} kW
+              {demo ? 'Sample energy demand' : 'Predicted Energy Demand'}: {predictions.predicted_demand.toFixed(2)} kW
             </div>
-            <div className="text-sm text-slate-600 mt-1">
-              Confidence: {predictions.confidence_score != null ? (predictions.confidence_score * 100).toFixed(1) : 'N/A'}%
-            </div>
+            {!demo && Number.isFinite(predictions.confidence_score) && (
+              <div className="text-sm text-slate-700 mt-1">
+                Confidence score (heuristic): {(predictions.confidence_score * 100).toFixed(1)}%
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {Array.isArray(predictions.recommended_solutions) && predictions.recommended_solutions.map((solution, idx) => (
+            {predictions.recommended_solutions.map((solution, idx) => (
               <div key={solution.solution_type || idx} className="border border-slate-200 rounded-lg p-4">
                 <h3 className="font-bold text-lg mb-2 capitalize">
                   {(solution.solution_type || '').replace('_', ' ')}
@@ -215,19 +251,19 @@ function Analyze() {
                 <p className="text-slate-700 mb-3">{solution.description}</p>
                 <div className="space-y-1 text-sm">
                   <div>
-                    <strong>Capacity:</strong> {solution.estimated_capacity?.toFixed(0) ?? 'N/A'} kW
+                    <strong>{demo ? 'Sample capacity' : 'Capacity'}:</strong> {solution.estimated_capacity?.toFixed(0) ?? 'N/A'} kW
                   </div>
                   <div>
-                    <strong>Cost:</strong> {solution.cost_estimate || 'N/A'}
+                    <strong>{demo ? 'Sample cost' : 'Estimated cost'}:</strong> {solution.cost_estimate || 'N/A'}
                   </div>
                   <div>
-                    <strong>Timeline:</strong> {solution.implementation_time || 'N/A'}
+                    <strong>{demo ? 'Sample timeline' : 'Timeline'}:</strong> {solution.implementation_time || 'N/A'}
                   </div>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   )

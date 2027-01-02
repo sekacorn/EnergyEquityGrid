@@ -93,17 +93,18 @@ public class AuthenticationController {
         String userIdStr = request.get("userId");
         String codeStr = request.get("code");
 
-        if (userIdStr == null || codeStr == null) {
+        String challengeId = request.get("challengeId");
+        if (userIdStr == null || challengeId == null || codeStr == null || !codeStr.matches("[0-9]{6}")) {
             return ResponseEntity.badRequest().body(Map.of(
                 "success", false,
-                "message", "userId and code are required"
+                "message", "userId, challengeId and a six-digit code are required"
             ));
         }
 
         try {
             Long userId = Long.parseLong(userIdStr);
             int code = Integer.parseInt(codeStr);
-            Map<String, Object> response = authenticationService.verifyMfa(userId, code);
+            Map<String, Object> response = authenticationService.verifyMfa(userId, challengeId, code);
             return ResponseEntity.ok(response);
         } catch (NumberFormatException e) {
             return ResponseEntity.badRequest().body(Map.of(

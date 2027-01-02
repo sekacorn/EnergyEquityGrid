@@ -291,4 +291,44 @@ public class AuthenticationServiceTest {
         assertNotNull(result.get("token"));
         verify(userRepository, times(1)).save(any(User.class));
     }
+
+    @Test
+    void passwordThenAuthenticatorIssuesOnlyOneSession() {
+        var authenticator = new com.warrenstrange.googleauth.GoogleAuthenticator();
+        var user = new User("mfa", "mfa@example.invalid", new BCryptPasswordEncoder().encode("example"));
+        user.setId(81L);
+        user.setMfaEnabled(true);
+        user.setMfaSecret(authenticator.createCredentials().getKey());
+        when(userRepository.findByUsername("mfa")).thenReturn(Optional.of(user));
+        when(userRepository.findById(81L)).thenReturn(Optional.of(user));
+
+        var challenge = authenticationService.login("mfa", "example");
+        assertEquals(true, challenge.get("requiresMfa"));
+        assertFalse(challenge.containsKey("token"));
+        String id = (String) challenge.get("challengeId");
+        int code = authenticator.getTotpPassword(user.getMfaSecret());
+        assertEquals(false, authenticationService.verifyMfa(81L, "another", code).get("success"));
+        var session = authenticationService.verifyMfa(81L, id, code);
+        assertNotNull(session.get("token"));
+        assertEquals(true, authenticationService.verifyMfa(81L, id, code).get("challengeExpired"));
+    }
+
+    @Test
+    void challengesExpireAndBoundRetries() {
+        var clock = mock(java.time.Clock.class);
+        var now = java.time.Instant.parse("2026-10-01T00:00:00Z");
+        when(clock.instant()).thenReturn(now);
+        var challenges = new MfaChallenges(clock);
+        var id = challenges.issue(5L);
+        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(6L, id, () -> true));
+        for (int i = 1; i < 5; i++) {
+            assertEquals(MfaChallenges.Outcome.RETRY, challenges.verify(5L, id, () -> false));
+        }
+        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, id, () -> false));
+        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, id, () -> true));
+        String replacement = challenges.issue(5L);
+        assertEquals(MfaChallenges.Outcome.RETRY, challenges.verify(5L, replacement, () -> false));
+        when(clock.instant()).thenReturn(now.plusSeconds(300));
+        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, replacement, () -> true));
+    }
 }
