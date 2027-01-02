@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
  * Test suite for AuthenticationService
  * Tests user registration, login, MFA, SSO, and role management
  */
-@SpringJUnitConfig(AuthenticationService.class)
+@SpringJUnitConfig({AuthenticationService.class, MfaChallengesTest.Database.class})
 @TestPropertySource(properties = {
     "jwt.secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "jwt.expiration=14400000", "jwt.refresh-expiration=86400000", "mfa.issuer=Test"
@@ -311,24 +311,5 @@ public class AuthenticationServiceTest {
         var session = authenticationService.verifyMfa(81L, id, code);
         assertNotNull(session.get("token"));
         assertEquals(true, authenticationService.verifyMfa(81L, id, code).get("challengeExpired"));
-    }
-
-    @Test
-    void challengesExpireAndBoundRetries() {
-        var clock = mock(java.time.Clock.class);
-        var now = java.time.Instant.parse("2026-10-01T00:00:00Z");
-        when(clock.instant()).thenReturn(now);
-        var challenges = new MfaChallenges(clock);
-        var id = challenges.issue(5L);
-        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(6L, id, () -> true));
-        for (int i = 1; i < 5; i++) {
-            assertEquals(MfaChallenges.Outcome.RETRY, challenges.verify(5L, id, () -> false));
-        }
-        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, id, () -> false));
-        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, id, () -> true));
-        String replacement = challenges.issue(5L);
-        assertEquals(MfaChallenges.Outcome.RETRY, challenges.verify(5L, replacement, () -> false));
-        when(clock.instant()).thenReturn(now.plusSeconds(300));
-        assertEquals(MfaChallenges.Outcome.EXPIRED, challenges.verify(5L, replacement, () -> true));
     }
 }

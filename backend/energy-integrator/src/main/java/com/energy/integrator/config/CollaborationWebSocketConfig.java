@@ -10,10 +10,14 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 
 @Configuration
 @EnableWebSocket
+@org.springframework.scheduling.annotation.EnableScheduling
 public class CollaborationWebSocketConfig implements WebSocketConfigurer {
 
     @Autowired
     private CollaborationWebSocketHandler collaborationWebSocketHandler;
+
+    @Autowired
+    private com.energy.integrator.websocket.RoomTickets tickets;
 
     @Value("${app.cors.allowed-origins:http://localhost:3000}")
     private String allowedOriginsRaw;
@@ -28,6 +32,7 @@ public class CollaborationWebSocketConfig implements WebSocketConfigurer {
             origins[i] = origins[i].trim();
         }
         registry.addHandler(collaborationWebSocketHandler, websocketPath)
+            .addInterceptors(tickets)
             .setAllowedOrigins(origins);
     }
 }

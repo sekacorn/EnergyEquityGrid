@@ -57,6 +57,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 var authorities = roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
                 // Persist a stable internal reference instead of a login name or email on each upload.
                 var auth = new UsernamePasswordAuthenticationToken("account:" + userId, null, authorities);
+                auth.setDetails(claims.getExpiresAt());
                 SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (JwtException | IllegalArgumentException ignored) {
                 SecurityContextHolder.clearContext();

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { WS_BASE_COLLAB } from '../config'
+import { API_BASE_INTEGRATOR, WS_BASE_COLLAB } from '../config'
+import { apiRequest } from '../utils/apiClient'
 
 function Collaborate({ user }) {
   const [roomName, setRoomName] = useState('community-planning')
@@ -11,113 +12,109 @@ function Collaborate({ user }) {
   const [errorMessage, setErrorMessage] = useState('')
 
   const socketRef = useRef(null)
-  const reconnectTimerRef = useRef(null)
-  const manualCloseRef = useRef(false)
-  const reconnectAttemptsRef = useRef(0)
-  const MAX_RECONNECT_ATTEMPTS = 8
+  const requestRef = useRef(null)
 
-  const displayName = user?.username || 'Guest Planner'
-
-  const clearReconnectTimer = () => {
-    if (reconnectTimerRef.current) {
-      window.clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
-  }
-
-  const closeSocket = () => {
-    if (socketRef.current) {
-      socketRef.current.close()
-      socketRef.current = null
-    }
-  }
-
-  const connectToRoom = (room) => {
-    if (!WS_BASE_COLLAB) {
-      setErrorMessage('No collaboration WebSocket URL is configured.')
-      return
-    }
-
-    clearReconnectTimer()
-    manualCloseRef.current = false
-    setConnectionStatus('connecting')
-    setErrorMessage('')
-
-    const socket = new WebSocket(WS_BASE_COLLAB)
-    socketRef.current = socket
-
-    socket.onopen = () => {
-      setConnectionStatus('connected')
-      reconnectAttemptsRef.current = 0
-      socket.send(JSON.stringify({
-        type: 'join',
-        room,
-        displayName
-      }))
-    }
-
-    socket.onmessage = (event) => {
-      let payload
-      try {
-        payload = JSON.parse(event.data)
-      } catch {
-        return
-      }
-
-      if (payload.type === 'error') {
-        setErrorMessage(payload.message)
-        return
-      }
-
-      if (payload.type === 'state') {
-        setConnectedRoom(payload.room)
-        setParticipants(payload.participants || [])
-        setUpdates(payload.updates || [])
-      }
-    }
-
-    socket.onerror = () => {
-      setErrorMessage('The collaboration connection encountered an error.')
-    }
-
-    socket.onclose = () => {
-      setConnectionStatus('disconnected')
-
-      if (!manualCloseRef.current && room && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
-        const delay = Math.min(30000, 1000 * Math.pow(2, reconnectAttemptsRef.current))
-        reconnectAttemptsRef.current += 1
-        reconnectTimerRef.current = window.setTimeout(() => {
-          connectToRoom(room)
-        }, delay)
-      }
-    }
-  }
-
-  const disconnect = () => {
-    manualCloseRef.current = true
-    clearReconnectTimer()
-    closeSocket()
+  const clearRoom = (clearDraft = true) => {
+    setConnectedRoom('')
+    setParticipants([])
+    setUpdates([])
+    if (clearDraft) setDraftUpdate('')
     setConnectionStatus('disconnected')
   }
 
+  const disconnect = () => {
+    requestRef.current?.abort()
+    requestRef.current = null
+    socketRef.current = null
+    clearRoom()
+    setErrorMessage('')
+  }
+
   const handleJoinRoom = () => {
-    const normalizedRoom = roomName.trim()
-    if (!normalizedRoom) {
-      setErrorMessage('Enter a session name to join collaboration.')
+    disconnect()
+    const room = roomName.trim()
+    if (!room || room.length > 80) {
+      setErrorMessage('Enter a session name of up to 80 characters.')
       return
     }
+    const controller = new AbortController()
+    requestRef.current = controller
+    const { signal } = controller
+    let timer
+    let retries = 0
+    signal.addEventListener('abort', () => {
+      window.clearTimeout(timer)
+      socketRef.current?.close()
+    }, { once: true })
 
-    manualCloseRef.current = true
-    clearReconnectTimer()
-    closeSocket()
+    const connect = async () => {
+      if (signal.aborted) return
+      setConnectionStatus('connecting')
+      setErrorMessage('')
+      let socket
+      try {
+        const { ticket } = await apiRequest(API_BASE_INTEGRATOR + '/api/collaboration/tickets', {
+          method: 'POST', signal, cache: 'no-store', redirect: 'error'
+        })
+        if (signal.aborted) return
+        if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+          throw new Error('Invalid ticket')
+        }
+        socket = new WebSocket(WS_BASE_COLLAB, ['eeg.v1', 'ticket.' + ticket])
+      } catch {
+        if (signal.aborted) return
+        clearRoom()
+        setErrorMessage('Unable to verify access. Sign in again and retry joining the session.')
+        return
+      }
+      socketRef.current = socket
+      const active = () => !signal.aborted && socketRef.current === socket
+      socket.onopen = () => {
+        if (!active()) return
+        if (socket.protocol !== 'eeg.v1') {
+          disconnect()
+          setErrorMessage('The session protocol could not be verified.')
+          return
+        }
+        socket.send(JSON.stringify({ type: 'join', room }))
+      }
+      socket.onmessage = event => {
+        if (!active()) return
+        let payload
+        try {
+          payload = JSON.parse(event.data)
+        } catch {
+          return
+        }
+        if (payload?.type === 'error') {
+          setErrorMessage('The service declined the request. Check the session name and sign-in.')
+        } else if (payload?.type === 'state' && payload.room === room) {
+          setConnectionStatus('connected')
+          setErrorMessage('')
+          retries = 0
+          setConnectedRoom(room)
+          setParticipants(payload.participants || [])
+          setUpdates(payload.updates || [])
+        }
+      }
+      socket.onclose = event => {
+        if (!active()) return
+        socketRef.current = null
+        clearRoom(false)
+        if (event.code === 1008 || retries >= 8) {
+          setErrorMessage('Session closed. Sign in again and retry joining the session.')
+          return
+        }
+        setErrorMessage('Connection interrupted. Reconnecting...')
+        timer = window.setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++))
+      }
+    }
 
-    window.setTimeout(() => {
-      connectToRoom(normalizedRoom)
-    }, 50)
+    connect()
   }
 
   const handleSendUpdate = () => {
-    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN || !draftUpdate.trim()) {
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN || !draftUpdate.trim() || draftUpdate.trim().length > 2000) {
       return
     }
 
@@ -129,12 +126,9 @@ function Collaborate({ user }) {
   }
 
   useEffect(() => {
-    return () => {
-      manualCloseRef.current = true
-      clearReconnectTimer()
-      closeSocket()
-    }
-  }, [])
+    clearRoom()
+    return () => requestRef.current?.abort()
+  }, [user?.id])
 
   const statusTone = {
     connected: 'text-emerald-700',
@@ -147,7 +141,8 @@ function Collaborate({ user }) {
       <div className="bg-white rounded-xl shadow p-6">
         <h1 className="text-3xl font-bold mb-4">Collaboration</h1>
         <p className="text-slate-600 mb-6">
-          Coordinate energy planning work with communities, NGOs, and policymakers in a shared session.
+          This private session connects tabs signed in to your account. The service keeps up to
+          50 updates until the last tab leaves.
         </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -160,6 +155,7 @@ function Collaborate({ user }) {
                 id="collaboration-room-name"
                 type="text"
                 value={roomName}
+                maxLength={80}
                 onChange={(e) => setRoomName(e.target.value)}
                 aria-describedby="collaboration-connection-status"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
@@ -190,7 +186,7 @@ function Collaborate({ user }) {
                 Status: {connectionStatus}
               </p>
               <p className="text-sm text-slate-600 mt-2">
-                Signed in as {displayName}
+                Signed in as {user?.username}. Your tab appears as Planner.
               </p>
               {connectedRoom && (
                 <p className="text-sm text-slate-600 mt-1">
@@ -208,8 +204,8 @@ function Collaborate({ user }) {
                 <p className="text-sm text-slate-500">No active participants yet.</p>
               ) : (
                 <ul className="space-y-2">
-                  {participants.map((participant) => (
-                    <li key={participant} className="text-sm text-slate-700">
+                  {participants.map((participant, index) => (
+                    <li key={index} className="text-sm text-slate-700">
                       {participant}
                     </li>
                   ))}
@@ -220,7 +216,7 @@ function Collaborate({ user }) {
 
           <div className="lg:col-span-2 rounded-xl border border-slate-200 p-4">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-semibold">Shared Planning Feed</h2>
+              <h2 className="font-semibold">Private Planning Feed</h2>
               <span className="text-xs uppercase tracking-wide text-slate-500">
                 Live updates
               </span>
@@ -259,6 +255,7 @@ function Collaborate({ user }) {
               <textarea
                 id="collaboration-update"
                 value={draftUpdate}
+                maxLength={2000}
                 onChange={(e) => setDraftUpdate(e.target.value)}
                 aria-describedby="collaboration-connection-status"
                 className="w-full px-3 py-2 border border-slate-300 rounded-md h-28 focus:outline-none focus:ring-2 focus:ring-emerald-700"

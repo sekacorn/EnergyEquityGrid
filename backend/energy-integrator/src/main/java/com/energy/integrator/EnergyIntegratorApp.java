@@ -4,6 +4,7 @@ import com.energy.integrator.config.JwtAuthFilter;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -21,7 +22,8 @@ public class EnergyIntegratorApp {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
+            @Value("${app.collaboration.websocket-path:/ws/collaborate}") String socketPath) throws Exception {
         http
             .cors(org.springframework.security.config.Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
@@ -30,7 +32,7 @@ public class EnergyIntegratorApp {
                 .requestMatchers(
                     "/api/data/health",
                     "/api/ai/health",
-                    "/ws/collaborate",
+                    socketPath, // Handshake interceptor requires an origin-bound single-use ticket.
                     "/actuator/health"
                 ).permitAll()
                 .requestMatchers("/api/ai/**", "/api/collaboration/**").authenticated()

@@ -78,7 +78,8 @@ public class AuthenticationService {
     private String mfaIssuer;
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-    private final MfaChallenges challenges = new MfaChallenges(java.time.Clock.systemUTC());
+    @Autowired
+    private MfaChallenges challenges;
     private final GoogleAuthenticator gAuth = new GoogleAuthenticator();
 
     private void audit(String eventType, String username, String details, boolean success) {

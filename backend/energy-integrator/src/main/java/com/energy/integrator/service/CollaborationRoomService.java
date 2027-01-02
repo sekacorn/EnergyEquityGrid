@@ -4,78 +4,42 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
+/** A room is a private, temporary workspace for tabs belonging to one account. */
 @Service
 public class CollaborationRoomService {
+    public record Room(String owner, String name) {}
+    private static final int MAX_UPDATES = 50;
+    private static final String AUTHOR = "Planner";
+    private final Map<Room, State> rooms = new HashMap<>();
 
-    private static final int MAX_UPDATES_PER_ROOM = 50;
-
-    private final Map<String, RoomState> rooms = new ConcurrentHashMap<>();
-
-    public Map<String, Object> joinRoom(String room, String sessionId, String displayName) {
-        RoomState state = rooms.computeIfAbsent(room, key -> new RoomState());
-        state.participants.put(sessionId, displayName);
-        return buildState(room, state);
+    private static class State {
+        final Set<String> participants = new HashSet<>();
+        final Deque<Map<String, String>> updates = new ArrayDeque<>();
     }
 
-    public Map<String, Object> leaveRoom(String room, String sessionId) {
-        RoomState state = rooms.get(room);
-        if (state == null) {
-            return Map.of("room", room, "participants", List.of(), "updates", List.of());
-        }
+    public synchronized void join(Room room, String sessionId) {
+        rooms.computeIfAbsent(room, key -> new State()).participants.add(sessionId);
+    }
 
+    public synchronized void leave(Room room, String sessionId) {
+        State state = rooms.get(room);
+        if (state == null) return;
         state.participants.remove(sessionId);
-        if (state.participants.isEmpty() && state.updates.isEmpty()) {
-            rooms.remove(room);
-            return Map.of("room", room, "participants", List.of(), "updates", List.of());
-        }
-
-        return buildState(room, state);
+        if (state.participants.isEmpty()) rooms.remove(room);
     }
 
-    public Map<String, Object> addUpdate(String room, String author, String content) {
-        RoomState state = rooms.computeIfAbsent(room, key -> new RoomState());
-        state.updates.add(new Update(author, content, Instant.now().toString()));
-        while (state.updates.size() > MAX_UPDATES_PER_ROOM) {
-            state.updates.remove(0);
-        }
-        return buildState(room, state);
+    public synchronized void addUpdate(Room room, String sessionId, String content) {
+        State state = rooms.get(room);
+        if (state == null || !state.participants.contains(sessionId)) return;
+        if (state.updates.size() >= MAX_UPDATES) state.updates.removeFirst();
+        state.updates.addLast(Map.of("author", AUTHOR, "content", content, "timestamp", Instant.now().toString()));
     }
 
-    public Map<String, Object> getRoomState(String room) {
-        RoomState state = rooms.get(room);
-        if (state == null) {
-            return Map.of("room", room, "participants", List.of(), "updates", List.of());
-        }
-        return buildState(room, state);
+    public synchronized Map<String, Object> getRoomState(Room room) {
+        State state = rooms.get(room);
+        return Map.of("room", room.name(),
+                "participants", state == null ? List.of() : Collections.nCopies(state.participants.size(), AUTHOR),
+                "updates", state == null ? List.of() : List.copyOf(state.updates));
     }
-
-    private Map<String, Object> buildState(String room, RoomState state) {
-        List<String> participants = new ArrayList<>(state.participants.values());
-        participants.sort(String::compareToIgnoreCase);
-
-        List<Map<String, String>> updates = new ArrayList<>();
-        for (Update update : state.updates) {
-            updates.add(Map.of(
-                "author", update.author,
-                "content", update.content,
-                "timestamp", update.timestamp
-            ));
-        }
-
-        return Map.of(
-            "room", room,
-            "participants", participants,
-            "updates", updates
-        );
-    }
-
-    private static class RoomState {
-        private final ConcurrentHashMap<String, String> participants = new ConcurrentHashMap<>();
-        private final CopyOnWriteArrayList<Update> updates = new CopyOnWriteArrayList<>();
-    }
-
-    private record Update(String author, String content, String timestamp) {}
 }

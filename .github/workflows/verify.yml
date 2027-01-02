@@ -23,6 +23,18 @@ jobs:
           npm run build
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: ci-disposable
+          POSTGRES_DB: challenge_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      ENERGY_TEST_PG_URL: jdbc:postgresql://127.0.0.1:5432/challenge_test
+      ENERGY_TEST_PG_USER: postgres
+      ENERGY_TEST_PG_PASSWORD: ci-disposable
     timeout-minutes: 25
     defaults:
       run:
@@ -32,6 +44,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with: { distribution: temurin, java-version: '21' }
+      - name: Rehearse V4 consent and V5 challenge upgrades
+        run: bash tests/upgrade.sh
       - run: |
           for module in backend/*/pom.xml; do mvn -B -ntp -f "$module" verify; done
   python:
