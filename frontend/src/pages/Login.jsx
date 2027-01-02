@@ -10,6 +10,8 @@ function Login({ onLogin }) {
   const [challenge, setChallenge] = useState(null)
   const [code, setCode] = useState('')
   const usernameField = useRef(null)
+  const passwordField = useRef(null)
+  const [missingField, setMissingField] = useState(null)
   const codeField = useRef(null)
   const pending = useRef(null)
   const [loading, setLoading] = useState(false)
@@ -35,11 +37,20 @@ function Login({ onLogin }) {
   const handleSubmit = async (event) => {
     event.preventDefault()
     if (pending.current) return
+    if (!challenge && (!username.trim() || !password)) {
+      const missingUser = !username.trim()
+      setErrorMessage(missingUser ? 'Enter your username.' : 'Enter your password.')
+      setMissingField(missingUser ? 'username' : 'password')
+      const field = missingUser ? usernameField : passwordField
+      field.current.focus()
+      return
+    }
     if (challenge && !/^\d{6}$/.test(code)) {
       setErrorMessage('Enter the six digits from your authenticator app.')
       codeField.current?.focus()
       return
     }
+    setMissingField(null)
     const controller = new AbortController()
     pending.current = controller
     setLoading(true)
@@ -133,13 +144,21 @@ function Login({ onLogin }) {
               </label>
               <input
                 id="login-username"
+                required
+                aria-invalid={missingField === 'username'}
                 ref={usernameField}
                 readOnly={loading}
                 type="text"
                 value={username}
-                onChange={(event) => setUsername(event.target.value)}
+                onChange={event => {
+                  setUsername(event.target.value)
+                  if (missingField === 'username') {
+                    setMissingField(null)
+                    setErrorMessage('')
+                  }
+                }}
                 autoComplete="username"
-                aria-describedby={errorMessage ? 'login-error' : undefined}
+                aria-describedby={errorMessage && (!missingField || missingField === 'username') ? 'login-error' : undefined}
                 className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>
@@ -150,12 +169,21 @@ function Login({ onLogin }) {
               </label>
               <input
                 id="login-password"
+                ref={passwordField}
+                required
+                aria-invalid={missingField === 'password'}
                 readOnly={loading}
                 type="password"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={event => {
+                  setPassword(event.target.value)
+                  if (missingField === 'password') {
+                    setMissingField(null)
+                    setErrorMessage('')
+                  }
+                }}
                 autoComplete="current-password"
-                aria-describedby={errorMessage ? 'login-error' : undefined}
+                aria-describedby={errorMessage && (!missingField || missingField === 'password') ? 'login-error' : undefined}
                 className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-700"
               />
             </div>

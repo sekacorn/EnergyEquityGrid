@@ -1,3 +1,4 @@
+import { downloadTable } from '../utils/tableDocument'
 import { Component, memo, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls, Sphere, Box, Cone } from '@react-three/drei'
@@ -142,6 +143,7 @@ function EnergyMap({ points }) {
 }
 
 function EnergyViewer({ energyData = [] }) {
+  const caption = energyData.length ? 'Renewable energy locations' : 'Sample renewable energy locations'
   const sampleData = energyData.length > 0
     ? energyData
     : [
@@ -162,14 +164,22 @@ function EnergyViewer({ energyData = [] }) {
       <div className="bg-white rounded-lg border border-slate-200 p-4">
         <h3 className="font-semibold text-slate-900 mb-2">Accessible Data Summary</h3>
         <p className="text-sm text-slate-700 mb-3">
-          This table provides a text equivalent for the sample sites displayed in the 3D viewer.
+          The table lists the sites in the viewer. Store downloaded location data privately.
         </p>
+        <button type="button" className="mb-3 text-teal-900 underline" onClick={() =>
+          downloadTable('energy-sites.html', caption,
+            ['Site', 'Source', 'Type', 'Latitude (degrees)', 'Longitude (degrees)', 'Potential (kW)'],
+            sampleData.map((point, index) => [
+              'Site ' + (index + 1), point.source, point.energyType, point.latitude, point.longitude, point.potential
+            ]))
+        }>Download site table (HTML)</button>
         <div role="region" aria-label="Energy locations" tabIndex={0}
           className="relative overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">
           <table className="min-w-full text-sm [overflow-wrap:normal]">
-            <caption className="sr-only">Sample renewable energy locations shown in the 3D viewer</caption>
+            <caption className="sr-only">{caption} shown in the 3D viewer</caption>
             <thead>
               <tr className="text-left border-b border-slate-200">
+                <th scope="col" className="py-2 pr-4">Site</th>
                 <th scope="col" className="py-2 pr-4">Source</th>
                 <th scope="col" className="py-2 pr-4">Type</th>
                 <th scope="col" className="py-2 pr-4">Latitude</th>
@@ -178,8 +188,9 @@ function EnergyViewer({ energyData = [] }) {
               </tr>
             </thead>
             <tbody>
-              {sampleData.map((point) => (
+              {sampleData.map((point, index) => (
                 <tr key={point.id} className="border-b border-slate-100">
+                  <th scope="row" className="py-2 pr-4 text-left">Site {index + 1}</th>
                   <td className="py-2 pr-4">{point.source}</td>
                   <td className="py-2 pr-4 capitalize">{point.energyType}</td>
                   <td className="py-2 pr-4">{point.latitude}</td>

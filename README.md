@@ -301,6 +301,14 @@ The local mock and missing-checkpoint responses are labeled as demonstrations. T
 
 From `frontend`, run `npm ci --ignore-scripts`, `npm run build` and `node tests/keyboard.cjs` with Google Chrome installed. The browser check uses a loopback preview, synthetic data and axe-core rules tagged WCAG 2.0 or 2.1 A/AA. It checks page width and clipping at 320 CSS pixels with increased line, paragraph, word and letter spacing.
 
-Seven states passed locally, including the cookie choices, login, deletion review and denial, account details, energy sites and the WebGL fallback. Keyboard checks cover skip navigation, Escape and focus return, consent changes, a synthetic export and arrow-key scrolling through all five sites. Chrome with WebGL also verified camera rotation, tilt, pan, zoom and reset. The map now has buttons with a live readout and an independent table. The landing heading wraps and solar totals have stronger contrast.
+Eight states passed locally, including the downloaded site table, the cookie choices, login, deletion review and denial, account details, energy sites and the WebGL fallback. Keyboard checks cover skip navigation, Escape and focus return, consent changes, a synthetic export and arrow-key scrolling through all five sites. Chrome with WebGL also verified camera rotation, tilt, pan, zoom and reset. The map now has buttons with a live readout and an independent table. The landing heading wraps and solar totals have stronger contrast.
 
 These checks support Section 508 and WCAG 2.1 AA review. [Complete the release review](docs/RELEASE_REVIEW.md) with screen readers, browser zoom and deployed content before making a conformance claim.
+
+## Screen reader, zoom and export checks
+
+Orca 46.1 and Chrome for Testing 159 ran in an isolated Ubuntu desktop against the home page, login form and downloaded site table. The test captured Orca speech output and used native Chrome zoom shortcuts. At 100%, 200% and 400%, Chrome reported viewport widths of 1280, 640 and 320 CSS pixels. All three fit at every zoom level. Orca announced the required username and read the error on empty submission. Missing credentials now receive focus and an associated message. The login test checks both inputs. Orca repeated the alert once when focus was already in the empty username field. Check announcement timing with users.
+
+Explore offers an offline HTML table even without WebGL. Orca announced site numbers, sources, energy types, signed coordinates in degrees and potential in kW. The keyboard test reads both downloads and compares the account JSON with synthetic fields. The account export uses a simulated response. Keep downloaded account and location files private.
+
+The checks used synthetic data and isolated services. Repeat them on the deployed site with assistive technology users, local roles and representative documents before making a conformance claim.

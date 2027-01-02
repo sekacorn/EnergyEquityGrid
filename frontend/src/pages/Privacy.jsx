@@ -106,7 +106,7 @@ function Privacy({ user, onDeleted }) {
             <button type="button" className="p-3 border border-slate-500 rounded-lg"
               aria-disabled={loading} onClick={() => request('access')}>View My Data</button>
             <button type="button" className="p-3 border border-slate-500 rounded-lg"
-              aria-disabled={loading} onClick={() => request('export')}>Export My Data</button>
+              aria-disabled={loading} onClick={() => request('export')}>Export My Data (JSON)</button>
             <button type="button" ref={trigger} className="p-3 text-red-800 border border-red-700 rounded-lg"
               disabled={loading && !confirming} aria-expanded={confirming}
               onClick={() => setConfirming(true)}>Delete My Data</button>

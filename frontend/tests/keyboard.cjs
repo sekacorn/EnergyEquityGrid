@@ -114,6 +114,17 @@ preview(async (page, url) => {
   await focused(menu);
   await page.goto(url + "/login");
   await check(page, "login");
+  const username = page.getByLabel("Username", {exact: true});
+  const password = page.getByLabel("Password", {exact: true});
+  for (const field of [username, password]) {
+    assert.equal(await field.evaluate(el => el.required), true);
+    await button("Sign In").press("Enter");
+    await focused(field);
+    assert.equal(await field.getAttribute("aria-invalid"), "true");
+    await page.getByRole("alert").filter({hasText: /Enter your/}).waitFor();
+    await field.fill("fixture");
+    assert.equal(await field.getAttribute("aria-describedby"), null);
+  }
   await page.evaluate(() => {
     localStorage.setItem("user", JSON.stringify({ id: 7, username: "Test" }));
     localStorage.setItem("token", "synthetic");
@@ -144,7 +155,11 @@ preview(async (page, url) => {
   assert.equal(await prefs.getAttribute("aria-pressed"), "true");
   const download = page.waitForEvent("download");
   await button("Export My Data").press("Enter");
-  assert.equal((await download).suggestedFilename(), "energyequitygrid-account.json");
+  const account = await download;
+  assert.equal(account.suggestedFilename(), "energyequitygrid-account.json");
+  assert.deepEqual(JSON.parse(require("node:fs").readFileSync(await account.path(), "utf8")),
+    { id: 7, username: "Test", consentAnalytics: false });
+  await page.getByRole("status").filter({hasText: /Store the file privately/}).waitFor();
   await page.goto(url + "/explore");
   await page.getByRole("heading").first().waitFor();
   const region = page.getByRole("region", {name: "Energy locations"});
@@ -177,4 +192,23 @@ preview(async (page, url) => {
   await page.getByText(/3D view unavailable/).waitFor();
   assert.equal(await region.locator("tbody tr").count(), 5);
   await check(page, "without WebGL");
+  const pending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download site table (HTML)", exact: true }).press("Enter");
+  const saved = await pending;
+  assert.match(saved.suggestedFilename(), /\.html$/);
+  const report = await page.context().browser().newPage();
+  await report.route("**/*", route => route.abort());
+  try {
+    const html = require("node:fs").readFileSync(await saved.path(), "utf8");
+    await report.setContent(html);
+    await report.getByRole("table", {name: "Sample renewable energy locations"}).waitFor();
+    assert.equal(await report.locator("th[scope=row]").count(), 5);
+    await report.getByRole("row", {name: /Site 1 NREL solar 40.7128 -74.006 850/}).first().waitFor();
+    await report.keyboard.press("Tab");
+    await report.locator('[role=region]:focus').waitFor();
+    await check(report, "Downloaded HTML table");
+  } finally {
+    await report.close();
+  }
+  if (process.env.SYNTHETIC_HTML_SAMPLE) await saved.saveAs(process.env.SYNTHETIC_HTML_SAMPLE);
 }).catch(error => { console.error(error); process.exitCode = 1; });
