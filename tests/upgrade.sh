@@ -13,7 +13,11 @@ psql -Xq -v ON_ERROR_STOP=1 -d prior <<'SQL'
 INSERT INTO users(username,email,password) VALUES ('test','test@example.invalid','disabled');
 INSERT INTO audit_log(event_type) VALUES ('fixture');
 SQL
-pg_dump -Fc prior | pg_restore --exit-on-error -d restored
+# Match the server's major version even when the runner has a newer pg_dump.
+client() {
+  docker run --rm -i --network host -e PGHOST -e PGUSER -e PGPASSWORD postgres:15-alpine "$@"
+}
+client pg_dump -Fc prior | client pg_restore --exit-on-error -d restored
 for file in "$migrations"/V{4,5}__*.sql; do
   psql -Xq -v ON_ERROR_STOP=1 -d restored -f "$file"
 done
